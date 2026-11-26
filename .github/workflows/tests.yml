@@ -1,0 +1,47 @@
+name: tests
+
+# A tag push repeats the run of the branch it points at, so only branches and
+# pull requests start this workflow.
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+
+env:
+  FORCE_COLOR: "1"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.11", "3.12", "3.13", "3.14"]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+
+      - run: uv sync --all-groups
+
+      # The tests need no Docker: a fake daemon answers the endpoints the tools
+      # use. The tests that need a real daemon skip themselves.
+      - run: uv run pytest -v --cov=docker_tiny_mcp --cov-branch --cov-report=term-missing
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - run: uv sync --all-groups
+      - run: uvx ruff check .
+      - run: uvx ruff format --check .
+      - run: uv run ty check docker_tiny_mcp

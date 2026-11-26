@@ -166,11 +166,15 @@ wheels = [
 
 [[package]]
 name = "aiohttp-tiny-mcp"
-version = "0.1.0"
-source = { editable = "../../" }
+version = "0.8.2"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pydantic" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/03/50/af19bf357902833ac214770725d9dad9635c16f69d35aed3bf747409be5b/aiohttp_tiny_mcp-0.8.2.tar.gz", hash = "sha256:2619fe392f1078650e34bac75267be5fadd6d4dccae272bafcaaae7d7f85aaa0", size = 158842, upload-time = "2026-11-21T00:32:30.018Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d8/bf/f85aa4da86b722e24ffb017c66d46f5d89f7fc92517adb3abd922a0cd08b/aiohttp_tiny_mcp-0.8.2-py3-none-any.whl", hash = "sha256:42c916d2843a703df9d4a91221de26ebaec7b0f1db534ea926f8314f509d6211", size = 185649, upload-time = "2026-11-21T00:32:28.641Z" },
 ]
 
 [package.optional-dependencies]
@@ -179,41 +183,6 @@ jwt = [
 ]
 sqlite = [
     { name = "aiosqlite" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "aiohttp", specifier = ">=3.14" },
-    { name = "aiosqlite", marker = "extra == 'sqlite'", specifier = ">=0.20" },
-    { name = "psycopg", extras = ["binary", "pool"], marker = "extra == 'postgres'", specifier = ">=3" },
-    { name = "pydantic", specifier = ">=2.13" },
-    { name = "pyjwt", extras = ["crypto"], marker = "extra == 'jwt'", specifier = ">=2.13" },
-    { name = "pyyaml", marker = "extra == 'skills'", specifier = ">=6" },
-    { name = "redis", marker = "extra == 'redis'", specifier = ">=5" },
-]
-provides-extras = ["jwt", "skills", "sqlite", "redis", "postgres"]
-
-[package.metadata.requires-dev]
-dev = [
-    { name = "aiosqlite", specifier = ">=0.20" },
-    { name = "furo", specifier = ">=2025.12.19" },
-    { name = "jsonschema", specifier = ">=4.26" },
-    { name = "markdown-pytest", specifier = ">=0.6.6" },
-    { name = "mcp", extras = ["cli"], specifier = "==2.2.0" },
-    { name = "myst-parser", specifier = ">=4.0.1" },
-    { name = "playwright", specifier = ">=1.50" },
-    { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3" },
-    { name = "pyjwt", extras = ["crypto"], specifier = ">=2.13" },
-    { name = "pytest" },
-    { name = "pytest-asyncio" },
-    { name = "pytest-cov", specifier = ">=7.1.0" },
-    { name = "pytest-timeout" },
-    { name = "pyyaml", specifier = ">=6" },
-    { name = "redis", specifier = ">=5" },
-    { name = "ruff" },
-    { name = "sphinx", specifier = ">=8.1.3" },
-    { name = "sphinxcontrib-mermaid", specifier = ">=2.1.1" },
-    { name = "ty" },
 ]
 
 [[package]]
@@ -607,7 +576,7 @@ wheels = [
 ]
 
 [[package]]
-name = "docker-mcp"
+name = "docker-tiny-mcp"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [
@@ -628,7 +597,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiodocker", specifier = ">=0.24" },
-    { name = "aiohttp-tiny-mcp", extras = ["sqlite", "jwt"], editable = "../../" },
+    { name = "aiohttp-tiny-mcp", extras = ["sqlite", "jwt"], specifier = ">=0.8.2" },
     { name = "argclass", specifier = ">=1.0" },
 ]
 

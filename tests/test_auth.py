@@ -12,8 +12,8 @@ from aiohttp_tiny_mcp import Client, Endpoint, Registry
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore, SqliteStorage
 
-from docker_mcp.__main__ import Parser, authentication
-from docker_mcp.server import build
+from docker_tiny_mcp.__main__ import Parser, authentication
+from docker_tiny_mcp.server import build
 
 pytestmark = pytest.mark.asyncio
 

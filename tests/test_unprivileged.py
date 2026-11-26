@@ -8,9 +8,9 @@ from aiohttp_tiny_mcp import Client, ClientError, Registry
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from fake_docker import CACHE
 
-from docker_mcp.__main__ import Parser, assemble
-from docker_mcp.consent import Policy
-from docker_mcp.server import build
+from docker_tiny_mcp.__main__ import Parser, assemble
+from docker_tiny_mcp.consent import Policy
+from docker_tiny_mcp.server import build
 
 EVERY_REVISION = AdapterSet.default().adapters
 MODERN = AdapterSet.default().by_version["2026-07-28"]
@@ -335,23 +335,23 @@ async def test_registry_restrictions_are_instance_local(client):
 @pytest.mark.parametrize("unprivileged", [False, True])
 def test_parser_accepts_deployment_restrictions(source, unprivileged, monkeypatch, tmp_path):
     arguments = []
-    config = tmp_path / "docker-mcp.ini"
-    monkeypatch.delenv("DOCKER_MCP_UNPRIVILEGED", raising=False)
-    monkeypatch.delenv("DOCKER_MCP_NETWORK", raising=False)
+    config = tmp_path / "docker-tiny-mcp.ini"
+    monkeypatch.delenv("DOCKER_TINY_MCP_UNPRIVILEGED", raising=False)
+    monkeypatch.delenv("DOCKER_TINY_MCP_NETWORK", raising=False)
     if source == "cli":
         arguments = ["--network", "shop_default"]
         if unprivileged:
             arguments.append("--unprivileged")
     elif source == "environment":
         if unprivileged:
-            monkeypatch.setenv("DOCKER_MCP_UNPRIVILEGED", "true")
-        monkeypatch.setenv("DOCKER_MCP_NETWORK", "shop_default")
+            monkeypatch.setenv("DOCKER_TINY_MCP_UNPRIVILEGED", "true")
+        monkeypatch.setenv("DOCKER_TINY_MCP_NETWORK", "shop_default")
     else:
         content = "[DEFAULT]\nnetwork=shop_default\n"
         if unprivileged:
             content += "unprivileged=true\n"
         config.write_text(content)
-    parser = Parser(auto_env_var_prefix="DOCKER_MCP_", config_files=[str(config)])
+    parser = Parser(auto_env_var_prefix="DOCKER_TINY_MCP_", config_files=[str(config)])
     parser.parse_args(arguments)
     assert parser.unprivileged is unprivileged
     assert parser.network == "shop_default"

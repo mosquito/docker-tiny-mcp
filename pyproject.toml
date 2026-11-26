@@ -1,18 +1,25 @@
 [project]
-name = "docker-mcp"
+name = "docker-tiny-mcp"
 version = "0.1.0"
 description = "An MCP server for Docker, over aiohttp-tiny-mcp."
 requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+readme = "README.md"
 dependencies = [
     "aiodocker>=0.24",
-    # The sessions and events live in one SQLite file; the package brings the
-    # backends for it.
-    "aiohttp-tiny-mcp[sqlite,jwt]",
+    # The sessions and the events live in one SQLite file, and the JWT policy
+    # needs PyJWT; the extras bring both.
+    "aiohttp-tiny-mcp[sqlite,jwt]>=0.8.2",
     "argclass>=1.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/mosquito/docker-tiny-mcp"
+Issues = "https://github.com/mosquito/docker-tiny-mcp/issues"
+
 [project.scripts]
-docker-mcp = "docker_mcp.__main__:main"
+docker-tiny-mcp = "docker_tiny_mcp.__main__:main"
 
 [dependency-groups]
 dev = [
@@ -27,12 +34,9 @@ dev = [
 requires = ["uv_build>=0.11.32,<0.12"]
 build-backend = "uv_build"
 
-[tool.uv.sources]
-aiohttp-tiny-mcp = { path = "../..", editable = true }
-
 [tool.uv.build-backend]
 module-root = ""
-module-name = "docker_mcp"
+module-name = "docker_tiny_mcp"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -7,10 +7,18 @@ from aiodocker.exceptions import DockerError
 from fake_docker import stamp
 from fake_exchange import FakeExchange, FakeSession
 
-from docker_mcp import tools
-from docker_mcp.consent import Policy, only_reads
-from docker_mcp.errors import Conflict, NotFound, NotRunning, Timeout, Trouble, Unreachable, clear
-from docker_mcp.models import (
+from docker_tiny_mcp import tools
+from docker_tiny_mcp.consent import Policy, only_reads
+from docker_tiny_mcp.errors import (
+    Conflict,
+    NotFound,
+    NotRunning,
+    Timeout,
+    Trouble,
+    Unreachable,
+    clear,
+)
+from docker_tiny_mcp.models import (
     ContainerFilter,
     ContainerRef,
     CreateRequest,
@@ -32,10 +40,10 @@ from docker_mcp.models import (
 
 # Each reshaping helper lives with the one tool that needs it, which is where
 # a reader of that tool will look for it.
-from docker_mcp.tools.container import detail
-from docker_mcp.tools.containers import summary
-from docker_mcp.tools.images import image_of
-from docker_mcp.tools.logs import as_epoch
+from docker_tiny_mcp.tools.container import detail
+from docker_tiny_mcp.tools.containers import summary
+from docker_tiny_mcp.tools.images import image_of
+from docker_tiny_mcp.tools.logs import as_epoch
 
 pytestmark = pytest.mark.asyncio
 

@@ -10,10 +10,10 @@ from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from aiohttp_tiny_mcp.storage.hub import NOTIFICATIONS, topic
 from fake_exchange import FakeExchange
 
-from docker_mcp.consent import Policy
-from docker_mcp.events import relay
-from docker_mcp.models import RemoveRequest
-from docker_mcp.tools import remove
+from docker_tiny_mcp.consent import Policy
+from docker_tiny_mcp.events import relay
+from docker_tiny_mcp.models import RemoveRequest
+from docker_tiny_mcp.tools import remove
 
 pytestmark = pytest.mark.asyncio
 

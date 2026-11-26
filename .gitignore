@@ -1,0 +1,26 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+
+# Environments
+.venv/
+venv/
+
+# Sphinx output
+docs/_build/
+
+# Playwright MCP scratch output
+.playwright-mcp/
+*.sqlite*
+coverage.lcov

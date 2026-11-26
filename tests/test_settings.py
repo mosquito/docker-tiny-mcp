@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from docker_mcp.__main__ import Parser
+from docker_tiny_mcp.__main__ import Parser
 
 CONFIG = """
 [DEFAULT]
@@ -30,9 +30,9 @@ def test_the_command_line_lists_the_origins():
 def test_the_environment_holds_the_origins_as_a_list(monkeypatch):
     # An environment variable holds a Python literal, as a config file does.
     monkeypatch.setenv(
-        "DOCKER_MCP_ALLOWED_ORIGIN", '["https://one.example.com", "https://two.example"]'
+        "DOCKER_TINY_MCP_ALLOWED_ORIGIN", '["https://one.example.com", "https://two.example"]'
     )
-    parser = Parser(auto_env_var_prefix="DOCKER_MCP_")
+    parser = Parser(auto_env_var_prefix="DOCKER_TINY_MCP_")
     parser.parse_args([])
     assert parser.allowed_origin == frozenset({"https://one.example.com", "https://two.example"})
 
@@ -44,7 +44,7 @@ def test_no_origin_leaves_the_set_empty():
 
 
 def test_a_config_file_holds_every_setting(tmp_path):
-    path = tmp_path / "docker-mcp.ini"
+    path = tmp_path / "docker-tiny-mcp.ini"
     path.write_text(CONFIG, encoding="utf-8")
     parser = Parser(config_files=[str(path)])
     parser.parse_args([])

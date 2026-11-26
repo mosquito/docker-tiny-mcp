@@ -1,29 +1,29 @@
-# docker-mcp
+# docker-tiny-mcp
 
 An MCP server for Docker, built on
 [aiohttp-tiny-mcp](https://github.com/mosquito/aiohttp-tiny-mcp).
 
-It is here as a worked example of a complete server: a real client library
-underneath, a real store and event source, a command line, and tests that run
-where Docker is not installed. Every protocol revision the package speaks is
-served by the same handlers.
+It began as the worked example of a complete server in that repository: a real
+client library underneath, a real store and event source, a command line, and
+tests that run where Docker is not installed. Every protocol revision the
+package speaks is served by the same handlers.
 
 ## Running it
 
 ```bash
-uv run docker-mcp                       # http://127.0.0.1:8080/mcp
-uv run docker-mcp --stdio               # for a locally-installed client
-uv run docker-mcp --port 9000 --state /var/lib/docker-mcp/state.sqlite3
+uvx --from docker-tiny-mcp docker-tiny-mcp         # http://127.0.0.1:8080/mcp
+uv run docker-tiny-mcp --stdio               # for a locally-installed client
+uv run docker-tiny-mcp --port 9000 --state /var/lib/docker-tiny-mcp/state.sqlite3
 ```
 
 Every setting can also come from the environment or a config file. Three files
 are read where they exist: `/etc/docker/mcp.ini`, then `~/.config/docker/mcp.ini`,
-then `.docker-mcp.ini` in this directory, each overriding the one before.
+then `.docker-tiny-mcp.ini` in this directory, each overriding the one before.
 `--config FILE` overrides all three. The order of precedence is defaults, then
-those files, then `DOCKER_MCP_*`, then the command line:
+those files, then `DOCKER_TINY_MCP_*`, then the command line:
 
 ```bash
-DOCKER_MCP_PORT=9000 DOCKER_MCP_STATE=/tmp/state.sqlite3 uv run docker-mcp
+DOCKER_TINY_MCP_PORT=9000 DOCKER_TINY_MCP_STATE=/tmp/state.sqlite3 uv run docker-tiny-mcp
 ```
 
 `--help` lists everything, including which environment variable each setting
@@ -31,8 +31,8 @@ reads. `--generate-config` writes every setting, its help and its default to a
 config file, so a deployment edits that file instead of a command line:
 
 ```bash
-uv run docker-mcp --generate-config /etc/docker/mcp.ini
-uv run docker-mcp --generate-config -        # to standard output
+uv run docker-tiny-mcp --generate-config /etc/docker/mcp.ini
+uv run docker-tiny-mcp --generate-config -        # to standard output
 ```
 
 Top-level settings go under `[DEFAULT]`, and a group of settings has its own
@@ -44,7 +44,7 @@ allowed_origin = ["https://docker.example.com"]
 ```
 
 ```bash
-DOCKER_MCP_ALLOWED_ORIGIN='["https://docker.example.com"]' uv run docker-mcp
+DOCKER_TINY_MCP_ALLOWED_ORIGIN='["https://docker.example.com"]' uv run docker-tiny-mcp
 ```
 
 ## Unprivileged mode
@@ -52,8 +52,8 @@ DOCKER_MCP_ALLOWED_ORIGIN='["https://docker.example.com"]' uv run docker-mcp
 Enable runtime checks for host access with `--unprivileged`:
 
 ```bash
-uv run docker-mcp --unprivileged
-uv run docker-mcp --unprivileged --network sandbox
+uv run docker-tiny-mcp --unprivileged
+uv run docker-tiny-mcp --unprivileged --network sandbox
 ```
 
 The `create` tool hides and rejects `network`. Its `volumes` argument accepts
@@ -77,7 +77,7 @@ New containers use `no-new-privileges` and the default bridge network unless
 the operator selects another local bridge network or `none`.
 Published ports remain available.
 
-Equivalent settings are `DOCKER_MCP_UNPRIVILEGED=true` or `unprivileged=true`
+Equivalent settings are `DOCKER_TINY_MCP_UNPRIVILEGED=true` or `unprivileged=true`
 in the config file. Python callers can use `build(registry, client, unprivileged=True)`.
 
 This mode restricts Docker configuration exposed through MCP. It does not
@@ -90,14 +90,14 @@ another Docker administrator. Use a dedicated daemon for untrusted workloads.
 `--network NAME` works independently of `--unprivileged`:
 
 ```bash
-uv run docker-mcp --network sandbox
+uv run docker-tiny-mcp --network sandbox
 ```
 
 The network must already exist. The server uses it for new containers,
 hides and rejects `create.network`, omits the `networks` tool and removes
 `networks` from `prune.what`. This option does not enable unprivileged mode.
 
-Equivalent settings are `DOCKER_MCP_NETWORK=sandbox` or `network=sandbox`
+Equivalent settings are `DOCKER_TINY_MCP_NETWORK=sandbox` or `network=sandbox`
 in the config file. Python callers can use `build(registry, client, network="sandbox")`.
 Add `--unprivileged` separately when both restrictions are needed.
 
@@ -108,14 +108,14 @@ endpoint's public URL: a token must name it, and the endpoint publishes it as
 its protected resource.
 
 ```bash
-uv run docker-mcp --jwt-psk "$KEY" \
+uv run docker-tiny-mcp --jwt-psk "$KEY" \
     --jwt-audience https://docker.example.com/mcp \
     --jwt-issuer https://docker.example.com
 ```
 
 The key needs at least 32 bytes. It is a secret argument: its `repr` is
 `******`, so a log of the settings does not hold it. The config file or
-`DOCKER_MCP_JWT_PSK` keeps it out of the command line, which another user on
+`DOCKER_TINY_MCP_JWT_PSK` keeps it out of the command line, which another user on
 the machine can read. `--jwt-issuer` is optional; an empty issuer accepts a
 token from any issuer.
 
@@ -137,7 +137,7 @@ import time
 
 import jwt
 
-from docker_mcp.__main__ import Parser, authentication
+from docker_tiny_mcp.__main__ import Parser, authentication
 
 key = "replace-this-example-key-with-32-random-bytes"
 parser = Parser()
@@ -228,8 +228,8 @@ directly:
 
 <!-- name: async test_readme_direct -->
 ```python
-from docker_mcp import tools
-from docker_mcp.models import ContainerFilter
+from docker_tiny_mcp import tools
+from docker_tiny_mcp.models import ContainerFilter
 
 
 async def show(client):
@@ -272,7 +272,7 @@ difference by failing.
 from aiodocker import Docker
 from aiohttp_tiny_mcp import MemoryHub, MemorySessionStore, Registry
 
-from docker_mcp.server import build
+from docker_tiny_mcp.server import build
 
 # `build` says what is offered and nothing else. Reading it is reading the
 # whole surface -- the daemon is never asked anything until a tool is called.
@@ -296,9 +296,9 @@ all, a command that only reads never asks, an answer that said "do not ask
 again" is honoured, and what is left asks once.
 
 ```bash
-uv run docker-mcp                      # asks only before what cannot be undone
-uv run docker-mcp --confirm never      # asks nothing; the host in front already does
-uv run docker-mcp --confirm changes    # asks before anything that changes anything
+uv run docker-tiny-mcp                      # asks only before what cannot be undone
+uv run docker-tiny-mcp --confirm never      # asks nothing; the host in front already does
+uv run docker-tiny-mcp --confirm changes    # asks before anything that changes anything
 ```
 
 Under the default, `create` and `write` do not interrupt: creating is undone
@@ -307,7 +307,7 @@ by removing, and a file written into a container goes away with it. `remove`,
 
 <!-- name: async test_readme_consent -->
 ```python
-from docker_mcp.consent import Policy, only_reads
+from docker_tiny_mcp.consent import Policy, only_reads
 
 assert only_reads(["cat", "/etc/hosts"])
 assert not only_reads(["sh", "-c", "rm -rf /"])
@@ -337,7 +337,7 @@ names an id nobody typed and does not say what to do:
 import pytest
 from aiodocker.exceptions import DockerError
 
-from docker_mcp.errors import NotRunning, clear
+from docker_tiny_mcp.errors import NotRunning, clear
 
 
 async def check():
@@ -353,7 +353,7 @@ and says what went differently:
 
 <!-- name: async test_readme_outcome -->
 ```python
-from docker_mcp import tools
+from docker_tiny_mcp import tools
 
 done = tools.outcome("web", "start", {"Status": "exited", "ExitCode": 3}, "running")
 assert done.exit_code == 3
@@ -382,6 +382,7 @@ published to the hub, and whoever subscribed hears about it.
 ## Tests
 
 ```bash
+uv sync --all-groups
 uv run pytest
 ```
 
@@ -405,5 +406,5 @@ Two layers, deliberately:
 To run against a real daemon instead, point the tests at it:
 
 ```bash
-DOCKER_MCP_DOCKER_URL=unix:///var/run/docker.sock uv run pytest -k real
+DOCKER_TINY_MCP_DOCKER_URL=unix:///var/run/docker.sock uv run pytest -k real
 ```

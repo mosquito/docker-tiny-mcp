@@ -11,7 +11,7 @@ from aiohttp_tiny_mcp import Endpoint, Registry
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore, SqliteStorage
 from fake_docker import FakeDocker
 
-from docker_mcp.server import build
+from docker_tiny_mcp.server import build
 
 
 @pytest.fixture

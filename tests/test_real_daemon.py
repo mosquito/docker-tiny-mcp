@@ -1,6 +1,6 @@
 """Docker integration tests, skipped when the daemon is unavailable.
 
-DOCKER_MCP_DOCKER_URL=unix:///var/run/docker.sock pytest -k real
+DOCKER_TINY_MCP_DOCKER_URL=unix:///var/run/docker.sock pytest -k real
 """
 
 from __future__ import annotations
@@ -20,9 +20,9 @@ from aiohttp_tiny_mcp import (
 )
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 
-from docker_mcp import tools
-from docker_mcp.models import ContainerFilter, ImageFilter, Nothing
-from docker_mcp.server import build
+from docker_tiny_mcp import tools
+from docker_tiny_mcp.models import ContainerFilter, ImageFilter, Nothing
+from docker_tiny_mcp.server import build
 
 pytestmark = pytest.mark.asyncio
 
@@ -39,7 +39,7 @@ async def reachable(client: Docker) -> bool:
 
 @pytest.fixture
 async def real_daemon():
-    url = os.environ.get("DOCKER_MCP_DOCKER_URL")
+    url = os.environ.get("DOCKER_TINY_MCP_DOCKER_URL")
     client = Docker(url=url) if url else Docker()
     if not await reachable(client):
         await client.close()
@@ -109,7 +109,7 @@ async def test_a_real_container_can_be_lived_with_end_to_end(real_daemon):
     site = web.TCPSite(runner, "127.0.0.1", 0)
     await site.start()
     host, port = runner.addresses[0]
-    name = "docker-mcp-selftest"
+    name = "docker-tiny-mcp-selftest"
     try:
         async with Client(f"http://{host}:{port}/mcp", MODERN, on_ask=agree) as client:
             await client.initialize()
@@ -168,9 +168,9 @@ async def test_a_real_container_can_be_lived_with_end_to_end(real_daemon):
 async def test_real_unprivileged_volume_survives_container_replacement(real_daemon):
     from aiohttp import web
 
-    from docker_mcp.consent import Policy
+    from docker_tiny_mcp.consent import Policy
 
-    name = f"docker-mcp-restricted-{uuid4().hex}"
+    name = f"docker-tiny-mcp-restricted-{uuid4().hex}"
     volume_name = f"{name}-data"
     network = await real_daemon.networks.create({"Name": name, "Driver": "bridge"})
     registry = build(
