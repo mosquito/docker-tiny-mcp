@@ -8,11 +8,13 @@ changes. Grants use shared session storage.
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from enum import Enum
-from typing import Any
+from functools import wraps
+from inspect import Parameter, signature
+from typing import Any, get_type_hints
 
-from aiohttp_tiny_mcp import Exchange, Registry, elicit
+from aiohttp_tiny_mcp import Exchange, elicit
 from aiohttp_tiny_mcp.storage.namespaces import scoped
 from aiohttp_tiny_mcp.storage.sessions import DATA_KEY, Session
 from pydantic import BaseModel
@@ -52,6 +54,34 @@ REMEMBER: dict[str, Any] = {
 class Confirmation(Enum):
     ASK = "ask"
     ALLOW = "allow"
+
+    def wrap(
+        self, handler: Callable[..., Awaitable[Any]], *, name: str, title: str
+    ) -> Callable[..., Awaitable[Any]]:
+        """Add a confirmation before the handler when the setting is ASK."""
+        if self is Confirmation.ALLOW:
+            return handler
+
+        @wraps(handler)
+        async def guarded(args: BaseModel, *, confirmation_exchange: Exchange, **deps: Any) -> Any:
+            target = " ".join(
+                str(value)
+                for field in ("container", "image", "name", "path")
+                if (value := getattr(args, field, None))
+            )
+            question = f"{title} for {target}?" if target else f"{title}?"
+            if not await ask_for_confirmation(confirmation_exchange, name, target, question):
+                raise Conflict(f"not run: {refusal(confirmation_exchange)}")
+            return await handler(args, **deps)
+
+        # The registry uses the signature to inject dependencies and build tool schemas.
+        original = signature(handler)
+        exchange = Parameter("confirmation_exchange", Parameter.KEYWORD_ONLY, annotation=Exchange)
+        guarded.__dict__["__signature__"] = original.replace(
+            parameters=[*original.parameters.values(), exchange]
+        )
+        guarded.__annotations__ = {**get_type_hints(handler), exchange.name: Exchange}
+        return guarded
 
 
 class Policy:
@@ -244,6 +274,10 @@ async def confirm(
     """
     if not policy.asks(action, eligible=eligible):
         return True
+    return await ask_for_confirmation(ex, action, target, text)
+
+
+async def ask_for_confirmation(ex: Exchange, action: str, target: str, text: str) -> bool:
     if await granted(ex, action, target):
         return True
     keepable = await remembering(ex) is not None
@@ -252,33 +286,6 @@ async def confirm(
         return False
     await keep(ex, action, target, str(answer.get("remember") or "once"))
     return True
-
-
-def confirm_configured_tools(registry: Registry, policy: Policy) -> None:
-    """Add confirmation to configured tools that do not ask in their handlers."""
-
-    def guard(name: str) -> None:
-        spec = registry.tools[name]
-        bound = spec.bound
-
-        async def guarded(args: BaseModel, confirmation_exchange: Exchange, **deps: Any) -> Any:
-            target = " ".join(
-                str(value)
-                for field in ("container", "image", "name", "path")
-                if (value := getattr(args, field, None))
-            )
-            subject = f"{name} for {target}" if target else name
-            if not await confirm(confirmation_exchange, policy, name, target, f"Run {subject}?"):
-                raise Conflict(f"not run: {refusal(confirmation_exchange)}")
-            return await bound.fn(args, **deps)
-
-        spec.bound = bound.model_copy(
-            update={"fn": guarded, "plan": (*bound.plan, ("confirmation_exchange", Exchange))}
-        )
-
-    for name, mode in policy.overrides.items():
-        if mode is Confirmation.ASK and name in registry.tools and name not in ASKS_IN_HANDLER:
-            guard(name)
 
 
 __all__ = [

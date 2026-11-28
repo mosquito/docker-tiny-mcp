@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from aiohttp.test_utils import TestServer
 from aiohttp_tiny_mcp import AdapterSet, Client, Endpoint, elicit_accept, elicit_decline
@@ -90,6 +92,8 @@ async def test_configured_tool_confirmations(docker_url, fake, tmp_path, revisio
             str(tmp_path / "state.sqlite3"),
             "--confirm-read",
             "ask",
+            "--confirm-containers",
+            "ask",
             "--confirm-exec",
             "ask",
             "--confirm-pull",
@@ -101,7 +105,13 @@ async def test_configured_tool_confirmations(docker_url, fake, tmp_path, revisio
     registry, storage, docker = assemble(parser)
     asked = []
     replies = iter(
-        [elicit_decline(), elicit_accept({"confirmed": True}), elicit_decline(), elicit_decline()]
+        [
+            elicit_decline(),
+            elicit_accept({"confirmed": True}),
+            elicit_accept({"confirmed": True}),
+            elicit_decline(),
+            elicit_decline(),
+        ]
     )
 
     async def answer(request):
@@ -111,6 +121,7 @@ async def test_configured_tool_confirmations(docker_url, fake, tmp_path, revisio
     adapter = AdapterSet.default().by_version[revision]
     try:
         assert set(registry.tools) == set(Confirm.__annotations__) - {"mode"}
+        assert registry.tools["containers"].output_schema["title"] == "Containers"
         async with TestServer(Endpoint(registry).app("/mcp")) as server:
             async with Client(str(server.make_url("/mcp")), adapter, on_ask=answer) as client:
                 await client.initialize()
@@ -119,6 +130,8 @@ async def test_configured_tool_confirmations(docker_url, fake, tmp_path, revisio
                 assert declined.is_error and not fake.archive_reads
                 read = await client.call_tool("read", sample)
                 assert read.content[0].text == "maxmemory 256mb\n"
+                listed = await client.call_tool("containers", {"all": True})
+                assert json.loads(listed.content[0].text)["total"] == 2
                 await client.call_tool("exec", {"container": "cache", "command": ["ls"]})
                 assert not fake.executed
                 pull = await client.call_tool("pull", {"image": "redis:7"})
@@ -132,6 +145,7 @@ async def test_configured_tool_confirmations(docker_url, fake, tmp_path, revisio
     assert asked == [
         "Run read for cache /etc/redis.conf?",
         "Run read for cache /etc/redis.conf?",
+        "Run containers?",
         "Run `ls` inside cache?",
         "Run pull for redis:7?",
     ]
