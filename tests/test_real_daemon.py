@@ -5,6 +5,7 @@ DOCKER_TINY_MCP_DOCKER_URL=unix:///var/run/docker.sock pytest -k real
 
 from __future__ import annotations
 
+import json
 import os
 from uuid import uuid4
 
@@ -86,11 +87,11 @@ async def test_a_real_server_answers_a_real_client(real_daemon):
     try:
         async with Client(f"http://{host}:{port}/mcp", MODERN) as client:
             await client.initialize()
-            result = await client.call_tool("info", {})
+            result = await client.read_resource("docker://info")
     finally:
         await runner.cleanup()
 
-    assert result.structured_content["version"]
+    assert json.loads(result.contents[0].text)["version"]
 
 
 async def test_a_real_container_can_be_lived_with_end_to_end(real_daemon):

@@ -205,13 +205,11 @@ start a new one.
 | Tool | Does |
 | --- | --- |
 | `containers` | List containers, filtered by name and by whether they run |
-| `container` | One container in full: health, exit code, restarts, mounts, Compose service |
 | `logs` | What it wrote, dated, with a cursor for reading only what is new |
 | `images` | Images with sizes, and what still holds each one |
 | `networks`, `volumes` | What is attached, and what mounts what |
 | `events` | What the daemon did lately: started, died, removed |
 | `stats` | Processor, memory, network and disk, as rates |
-| `info` | Which daemon this is, its version, and how much it holds |
 | `create` | Make one and start it -- `docker run`, with the flags named |
 | `create_volume` | Create a local named volume with a description shown by `volumes` |
 | `commit` | Save a stopped container as a `localhost/` image with a description |
@@ -232,13 +230,13 @@ and gzip. Other binary files use `application/octet-stream`.
 By default, `create` runs Docker's init as PID 1 to reap orphaned processes.
 This helps when `sleep infinity` keeps the container running and `exec` starts
 background services. Set `init=false` if the container command must run as
-PID 1. The `container` tool reports the configured value.
+PID 1. The `docker://containers/{name}` resource reports the configured value.
 
 Set `shm_size` on `create` to size `/dev/shm` in MiB. Docker normally uses
 64 MiB when the field is omitted. The server limits explicit sizes to 1024 MiB
 by default. Set `--max-shm-size`, `DOCKER_TINY_MCP_MAX_SHM_SIZE`, or
-`max_shm_size` in the config file to change that limit. The `container` tool
-reports the size in MiB.
+`max_shm_size` in the config file to change that limit. The container details
+resource reports the size in MiB.
 
 To reuse a prepared container, write `/AGENTS.md` at its root, stop the
 container and call `commit` with an image name such as `dev-env:v1` and a
@@ -256,8 +254,8 @@ Resources: `docker://info`, `docker://containers`,
 `docker://images`.
 
 On MCP `2026-07-28`, clients may privately cache catalogue listings for 60
-seconds and `docker://containers/{name}` for 5 seconds. To get current state
-immediately, call the `container` tool. Log reads have a cache lifetime of zero.
+seconds and `docker://containers/{name}` for 5 seconds. File and log reads
+have a cache lifetime of zero.
 
 Prompts: `diagnose` for a container that misbehaves, `reclaim` for finding
 space. Container and image names are suggested while either is filled in.

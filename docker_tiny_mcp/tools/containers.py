@@ -30,7 +30,7 @@ async def containers(args: ContainerFilter, client: Docker) -> Containers:
     """List containers. Use this first to find what to act on.
 
     Reports name, image, state and published ports. Running only unless `all`
-    is true. Ask for `container` when one of these needs explaining.
+    is true. Read `docker://containers/{name}` for details about one container.
     """
     found = await daemon.containers(client, all=args.all)
     if args.name:

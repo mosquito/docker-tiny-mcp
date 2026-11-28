@@ -13,10 +13,9 @@ from .tools.create import fixed_network_create, unprivileged_create
 from .tools.prune import prune_fixed_network
 
 INSTRUCTIONS = (
-    "Inspect and control Docker. Start with `containers` to find what to act "
-    "on; `container`, `logs` and `stats` to understand one; `events` "
-    "for what happened before now; and `info` to confirm the daemon is "
-    "reachable and is the one you meant.\n\n"
+    "Inspect and control Docker. Start with `containers` to find a target. "
+    "Read `docker://containers/{name}` for details, and use `logs`, `stats` "
+    "and `events` to investigate. Read `docker://info` to identify the daemon.\n\n"
     "Read a file through `docker://containers/{name}/files/{path}`. Encode its "
     "absolute path as a single URI segment, for example `%2Ftmp%2Fnote.txt`.\n\n"
     "To change something: `create` makes and starts a container, `start`, "
@@ -68,12 +67,10 @@ def build(
         )
 
     registry.tool(tools.containers, annotations=READS, icons=[Icons.BOX])
-    registry.tool(tools.container, annotations=READS, icons=[Icons.BOX])
     registry.tool(tools.images, annotations=READS, icons=[Icons.LAYER_GROUP])
     if not network:
         registry.tool(tools.networks, annotations=READS, icons=[Icons.NETWORK_WIRED])
     registry.tool(tools.volumes, annotations=READS, icons=[Icons.HARD_DRIVE])
-    registry.tool(tools.info, annotations=READS, icons=[Icons.CIRCLE_INFO])
     registry.tool(tools.logs, annotations=WATCHES, icons=[Icons.FILE_LINES])
     registry.tool(tools.stats, annotations=WATCHES, icons=[Icons.CHART_LINE])
     registry.tool(tools.events, annotations=WATCHES, icons=[Icons.CLOCK_ROTATE_LEFT])

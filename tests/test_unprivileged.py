@@ -57,10 +57,9 @@ async def test_create_sets_docker_init_and_container_reports_it(url, fake):
         for options in ({"init": True}, {"init": False}, {}):
             made = await client.call_tool("create", {"image": "redis:7", "start": False, **options})
             assert not made.is_error
-            detail = await client.call_tool(
-                "container", {"container": made.structured_content["id"]}
-            )
-            assert detail.structured_content["init"] is options.get("init", True)
+            identity = made.structured_content["id"]
+            detail = await client.read_resource(f"docker://containers/{identity}")
+            assert json.loads(detail.contents[0].text)["init"] is options.get("init", True)
             host = fake.created[-1]["config"]["HostConfig"]
             assert host["Init"] is options.get("init", True)
 
@@ -87,10 +86,9 @@ async def test_create_applies_shared_memory_size_within_the_server_limit(url, fa
         for options, size in (({"shm_size": 128}, 128), ({}, 64)):
             made = await client.call_tool("create", {**args, **options})
             assert not made.is_error
-            detail = await client.call_tool(
-                "container", {"container": made.structured_content["id"]}
-            )
-            assert detail.structured_content["shm_size"] == size
+            identity = made.structured_content["id"]
+            detail = await client.read_resource(f"docker://containers/{identity}")
+            assert json.loads(detail.contents[0].text)["shm_size"] == size
     configured, default = [item["config"]["HostConfig"] for item in fake.created]
     assert configured["ShmSize"] == 128 * MIB
     assert "ShmSize" not in default

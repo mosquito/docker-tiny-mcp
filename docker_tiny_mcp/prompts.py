@@ -14,7 +14,7 @@ async def diagnose(args: ContainerRef) -> str:
     """Work out why a container is unhealthy or keeps restarting."""
     return (
         f"Container {args.container} is not behaving. Work out why.\n\n"
-        "Start with `container` for its state, exit code, health and restart "
+        "Read `docker://containers/{name}` for its state, exit code, health and restart "
         "count. Read `logs` for what it wrote before it stopped, and `events` "
         "for whether this has happened before and how often. Where it is a "
         "resource problem, `stats` says so; where it is a configuration "
