@@ -225,8 +225,9 @@ start a new one.
 Read complete files through `docker://containers/{name}/files/{path}`, including
 from stopped containers. Percent-encode the absolute path as one URI segment.
 For example, use `docker://containers/cache/files/%2Ftmp%2Fscreenshot.png` for
-`/tmp/screenshot.png`. PNG, JPEG, GIF and WebP get their MIME type from the
-file signature.
+`/tmp/screenshot.png`. The console accepts the plain path and encodes it for
+you. The resource uses the file signature for PNG, JPEG, GIF, WebP, PDF, ZIP
+and gzip. Other binary files use `application/octet-stream`.
 
 By default, `create` runs Docker's init as PID 1 to reap orphaned processes.
 This helps when `sleep infinity` keeps the container running and `exec` starts

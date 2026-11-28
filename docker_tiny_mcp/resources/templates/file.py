@@ -16,11 +16,15 @@ from docker_tiny_mcp.safety import checked_container
 
 FILE_URI = "docker://containers/{name}/files/{path}"
 
-IMAGE_SIGNATURES = (
+FILE_SIGNATURES = (
     (b"\x89PNG\r\n\x1a\n", "image/png"),
     (b"\xff\xd8\xff", "image/jpeg"),
     (b"GIF87a", "image/gif"),
     (b"GIF89a", "image/gif"),
+    (b"%PDF-", "application/pdf"),
+    (b"PK\x03\x04", "application/zip"),
+    (b"PK\x05\x06", "application/zip"),
+    (b"\x1f\x8b", "application/gzip"),
 )
 
 
@@ -42,9 +46,7 @@ async def file_contents(
         with handle:
             content = handle.read()
 
-    mime_type = next(
-        (mime for prefix, mime in IMAGE_SIGNATURES if content.startswith(prefix)), None
-    )
+    mime_type = next((mime for prefix, mime in FILE_SIGNATURES if content.startswith(prefix)), None)
     if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
         mime_type = "image/webp"
     if mime_type is not None:

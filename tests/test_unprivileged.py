@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from base64 import b64decode
 from urllib.parse import quote
 
@@ -453,6 +454,38 @@ async def test_file_resource_returns_images_by_signature(url, fake):
 
         text = await client.read_resource("docker://containers/worker/files/%2Fnot-image.png")
         assert text.contents[0].text == "still plain text"
+
+
+@pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
+async def test_file_resource_returns_complete_binary_data(url, fake):
+    files = {
+        "/tmp/raw % #": (b"\0\x01\x02", "application/octet-stream"),
+        "/large": (b" " * 300_000 + b"\xff", "application/octet-stream"),
+        "/pdf": (b"%PDF-1.7\n", "application/pdf"),
+        "/zip": (b"PK\x03\x04\0", "application/zip"),
+        "/gzip": (b"\x1f\x8b\x08", "application/gzip"),
+    }
+    fake.inspect_overrides[WORKER] = {"Mounts": [], "HostConfig": {"NetworkMode": "bridge"}}
+    fake.files[WORKER].update({path: data for path, (data, _) in files.items()})
+    fake.files[WORKER]["/long-text"] = b"hello\n" * 60_000
+
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for path, (data, mime_type) in files.items():
+            uri = FILE_URI.format(name="worker", path=quote(path, safe=""))
+            result = await client.read_resource(uri)
+            blob = result.contents[0]
+            assert isinstance(blob, BlobResourceContents)
+            assert (blob.uri, blob.mime_type, b64decode(blob.blob)) == (uri, mime_type, data)
+        text = await client.read_resource("docker://containers/worker/files/%2Flong-text")
+        assert text.contents[0].text == "hello\n" * 60_000
+
+    async with Client(url + "?resources=tool", MODERN) as client:
+        await client.initialize()
+        uri = FILE_URI.format(name="worker", path=quote("/tmp/raw % #", safe=""))
+        result = await client.call_tool("mcp_resources_read", {"uri": uri})
+        blob = json.loads(result.content[0].text)["contents"][0]
+        assert blob["uri"] == uri and b64decode(blob["blob"]) == files["/tmp/raw % #"][0]
 
 
 @pytest.mark.parametrize(
