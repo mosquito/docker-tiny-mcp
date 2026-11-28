@@ -27,15 +27,6 @@ from .server import build
 log = logging.getLogger("docker_tiny_mcp")
 
 
-class QueryToken(Query):
-    """Read the query token only if the Authorization header is absent."""
-
-    def __call__(self, request: web.Request) -> str | None:
-        if "Authorization" in request.headers:
-            return None
-        return super().__call__(request)
-
-
 class JWT(argclass.Group):
     """HS256 JWT authentication with a pre-shared key."""
 
@@ -61,9 +52,9 @@ class JWT(argclass.Group):
         default=False,
         action=argclass.Actions.STORE_TRUE,
         help=(
-            "Also accept the token as the 'token' query argument, for a client "
-            "that sends no header. The access log masks that argument; the URL "
-            "still reaches browser history and client settings."
+            "Read the 'token' query argument if the Authorization header is empty or missing. "
+            "The access log masks that argument. The URL still reaches browser history "
+            "and client settings."
         ),
     )
 
@@ -163,7 +154,7 @@ def authentication(parser: Parser) -> Authorization | None:
         raise SystemExit("--jwt-audience is required with a pre-shared key")
     verifier = HMACJWTVerifier(key, issuer=parser.jwt.issuer, audience=parser.jwt.audience)
     header = Header("Bearer")
-    sources = (header, QueryToken("token")) if parser.jwt.query_token else (header,)
+    sources = (header, Query("token")) if parser.jwt.query_token else (header,)
     return Authorization(verifier, resource=parser.jwt.audience, sources=sources)
 
 

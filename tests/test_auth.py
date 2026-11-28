@@ -145,15 +145,16 @@ async def test_a_token_opens_the_tools(protected: str):
             assert "containers" in {tool.name for tool in await remote.list_tools()}
 
 
-async def test_the_query_argument_carries_the_token(with_query_token: str):
-    async with ClientSession() as http:
+@pytest.mark.parametrize("headers", [{}, {"Authorization": ""}])
+async def test_the_query_argument_carries_the_token(with_query_token: str, headers: dict[str, str]):
+    async with ClientSession(headers=headers) as http:
         async with http.post(f"{with_query_token}?token={token()}", json={}) as response:
             assert response.status != 401
         async with http.post(f"{with_query_token}?token=not-a-token", json={}) as response:
             assert response.status == 401
 
 
-@pytest.mark.parametrize("authorization", ["Bearer not-a-token", ""])
+@pytest.mark.parametrize("authorization", ["Bearer not-a-token", "Basic wrong-scheme"])
 async def test_the_header_wins_over_the_query_argument(with_query_token: str, authorization: str):
     headers = {"Authorization": authorization}
     async with ClientSession(headers=headers) as http:

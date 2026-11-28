@@ -175,17 +175,16 @@ token = jwt.encode(
 assert (await auth.principal(f"Bearer {token}")).subject == "laptop"
 ```
 
-`--jwt-query-token` also accepts the token as the `token` query argument, for
-a client that sends no header:
+`--jwt-query-token` accepts the `token` query argument if the `Authorization`
+header is empty or missing.
 
 ```
 https://docker.example.com/mcp?token=<token>
 ```
 
-The header wins where both are present. The URL is then a credential: it
-reaches browser history, the client's saved settings and every log that keeps
-the query, so the option is off by default. The endpoint already masks the
-argument in the aiohttp access log, which writes `token=[REDACTED]`.
+A nonempty header takes precedence. The option is off by default because
+the URL can carry credentials into browser history, saved client settings,
+and logs that keep the query. The aiohttp access log writes `token=[REDACTED]`.
 
 A token expires, and the server rejects one without `exp`. Revocation is
 collective: replace the key and restart the server. This is a credential on
