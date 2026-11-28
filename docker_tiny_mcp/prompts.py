@@ -37,7 +37,7 @@ async def reclaim(args: Nothing) -> str:
         "gone.\n\n"
         "Propose what to remove and why, largest first, and name the tool for "
         "each: `prune` for a whole kind at once, `remove_image` for one image, "
-        "or `remove_volume` for one volume. Wait for the person to decide."
+        "or `remove_volume` for one volume. Do not remove anything. Wait for the person to decide."
     )
 
 
