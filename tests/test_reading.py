@@ -42,6 +42,7 @@ async def test_the_server_says_what_it_offers(url):
         "exec",
         "remove",
         "remove_image",
+        "remove_volume",
         "prune",
         "pull",
     }
@@ -118,6 +119,7 @@ async def test_anything_destructive_says_so(url):
 
     assert tools["remove"].annotations["destructiveHint"] is True
     assert tools["remove_image"].annotations["destructiveHint"] is True
+    assert tools["remove_volume"].annotations["destructiveHint"] is True
     assert tools["prune"].annotations["destructiveHint"] is True
     assert tools["exec"].annotations["destructiveHint"] is True
     assert tools["write"].annotations["destructiveHint"] is True

@@ -172,10 +172,13 @@ class UnprivilegedCreateRequest(FixedNetworkCreateRequest):
     )
 
 
-class CreateVolumeRequest(BaseModel):
+class VolumeRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(pattern=rf"^{VOLUME_NAME}$", description="Name of the Docker volume.")
+
+
+class CreateVolumeRequest(VolumeRef):
     description: str = Field(min_length=1, description="What the volume holds or is for.")
 
 

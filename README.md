@@ -212,6 +212,7 @@ start a new one.
 | `stats` | Processor, memory, network and disk, as rates |
 | `create` | Make one and start it -- `docker run`, with the flags named |
 | `create_volume` | Create a local named volume with a description shown by `volumes` |
+| `remove_volume` | Remove one volume and its data after confirmation. Docker refuses if a container uses it |
 | `commit` | Save a stopped container as a `localhost/` image with a description |
 | `start`, `stop`, `restart` | The obvious things, reporting the state that followed |
 | `wait` | Hold until it is running, stopped, or healthy |
@@ -343,7 +344,7 @@ uv run docker-tiny-mcp --confirm changes    # asks before anything that changes 
 
 Under the default, `create` and `write` do not interrupt: creating is undone
 by removing, and a file written into a container goes away with it. `remove`,
-`remove_image`, `prune` and a command that is not merely reading do:
+`remove_image`, `remove_volume`, `prune` and a command that is not merely reading do:
 
 <!-- name: async test_readme_consent -->
 ```python

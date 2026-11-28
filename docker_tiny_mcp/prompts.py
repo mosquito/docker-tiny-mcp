@@ -36,9 +36,8 @@ async def reclaim(args: Nothing) -> str:
         "proposing it, because it may be a database whose container is "
         "gone.\n\n"
         "Propose what to remove and why, largest first, and name the tool for "
-        "each: `prune` for a whole kind at once, `remove_image` for one. Do "
-        "not remove anything: say what you would remove and let the person "
-        "decide."
+        "each: `prune` for a whole kind at once, `remove_image` for one image, "
+        "or `remove_volume` for one volume. Wait for the person to decide."
     )
 
 
