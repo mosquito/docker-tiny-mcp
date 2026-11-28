@@ -26,8 +26,6 @@ CONSENT_KEY = "consent"
 DESTROYS = frozenset(
     {"exec", "overwrite_image", "prune", "remove", "remove_image", "remove_volume"}
 )
-ASKS_IN_HANDLER = (DESTROYS - {"overwrite_image"}) | {"commit", "create", "create_volume", "write"}
-
 LEVELS = ("never", "destructive", "changes")
 
 CALLER_PREFIX = "consent-"
@@ -56,7 +54,7 @@ class Confirmation(Enum):
     ALLOW = "allow"
 
     def wrap(
-        self, handler: Callable[..., Awaitable[Any]], *, name: str, title: str
+        self, handler: Callable[..., Awaitable[Any]], *, title: str | None = None
     ) -> Callable[..., Awaitable[Any]]:
         """Add a confirmation before the handler when the setting is ASK."""
         if self is Confirmation.ALLOW:
@@ -69,7 +67,9 @@ class Confirmation(Enum):
                 for field in ("container", "image", "name", "path")
                 if (value := getattr(args, field, None))
             )
-            question = f"{title} for {target}?" if target else f"{title}?"
+            name = confirmation_exchange.call.target or guarded.__name__
+            subject = title or f"Run {name}"
+            question = f"{subject} for {target}?" if target else f"{subject}?"
             if not await ask_for_confirmation(confirmation_exchange, name, target, question):
                 raise Conflict(f"not run: {refusal(confirmation_exchange)}")
             return await handler(args, **deps)
@@ -94,6 +94,9 @@ class Policy:
             raise ValueError(f"confirm must be one of {', '.join(LEVELS)}, not {level!r}")
         self.level = level
         self.overrides = dict(overrides or {})
+
+    def confirmation_for(self, name: str) -> Confirmation:
+        return self.overrides.get(name, Confirmation.ALLOW)
 
     def asks(self, action: str, *, eligible: bool = True) -> bool:
         tool = "commit" if action == "overwrite_image" else action

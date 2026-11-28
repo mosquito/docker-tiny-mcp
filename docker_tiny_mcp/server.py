@@ -2,14 +2,11 @@
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
-from typing import Any
-
 from aiodocker import Docker
 from aiohttp_tiny_mcp import Hint, Icons, Registry
 
 from . import prompts, resources, tools
-from .consent import ASKS_IN_HANDLER, Confirmation, Policy
+from .consent import Policy
 from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .resources import templates
 from .tools.create import fixed_network_create, unprivileged_create
@@ -63,15 +60,6 @@ def build(
     registry.provide_instance(policy)
     registry.provide_instance(create_limits)
 
-    def register_tool(
-        handler: Callable[..., Awaitable[Any]], *, name: str | None = None, **options: Any
-    ) -> None:
-        name = name or getattr(handler, "__name__", repr(handler))
-        if name not in ASKS_IN_HANDLER:
-            confirmation = policy.overrides.get(name, Confirmation.ALLOW)
-            handler = confirmation.wrap(handler, name=name, title=f"Run {name}")
-        registry.tool(handler, name=name, **options)
-
     if unprivileged:
         registry.instructions += (
             "\n\nUnprivileged mode: host mounts and privileged containers are forbidden. "
@@ -82,37 +70,76 @@ def build(
             "\n\nThe network is fixed by the server; network management is disabled."
         )
 
-    register_tool(tools.containers, annotations=READS, icons=[Icons.BOX])
-    register_tool(tools.images, annotations=READS, icons=[Icons.LAYER_GROUP])
+    registry.tool(
+        policy.confirmation_for("containers").wrap(tools.containers),
+        annotations=READS,
+        icons=[Icons.BOX],
+    )
+    registry.tool(
+        policy.confirmation_for("images").wrap(tools.images),
+        annotations=READS,
+        icons=[Icons.LAYER_GROUP],
+    )
     if not network:
-        register_tool(tools.networks, annotations=READS, icons=[Icons.NETWORK_WIRED])
-    register_tool(tools.volumes, annotations=READS, icons=[Icons.HARD_DRIVE])
-    register_tool(tools.logs, annotations=WATCHES, icons=[Icons.FILE_LINES])
-    register_tool(tools.stats, annotations=WATCHES, icons=[Icons.CHART_LINE])
-    register_tool(tools.events, annotations=WATCHES, icons=[Icons.CLOCK_ROTATE_LEFT])
-    register_tool(tools.wait, annotations=WATCHES, icons=[Icons.HOURGLASS_HALF])
-    register_tool(
-        read_unprivileged if unprivileged else read,
+        registry.tool(
+            policy.confirmation_for("networks").wrap(tools.networks),
+            annotations=READS,
+            icons=[Icons.NETWORK_WIRED],
+        )
+    registry.tool(
+        policy.confirmation_for("volumes").wrap(tools.volumes),
+        annotations=READS,
+        icons=[Icons.HARD_DRIVE],
+    )
+    registry.tool(
+        policy.confirmation_for("logs").wrap(tools.logs),
+        annotations=WATCHES,
+        icons=[Icons.FILE_LINES],
+    )
+    registry.tool(
+        policy.confirmation_for("stats").wrap(tools.stats),
+        annotations=WATCHES,
+        icons=[Icons.CHART_LINE],
+    )
+    registry.tool(
+        policy.confirmation_for("events").wrap(tools.events),
+        annotations=WATCHES,
+        icons=[Icons.CLOCK_ROTATE_LEFT],
+    )
+    registry.tool(
+        policy.confirmation_for("wait").wrap(tools.wait),
+        annotations=WATCHES,
+        icons=[Icons.HOURGLASS_HALF],
+    )
+    registry.tool(
+        policy.confirmation_for("read").wrap(read_unprivileged if unprivileged else read),
         name="read",
         annotations=READS,
         icons=[Icons.FILE],
     )
 
     if unprivileged:
-        register_tool(
+        registry.tool(
             unprivileged_create(network),
             name="create",
             annotations=Hint.OPEN_WORLD,
             icons=[Icons.PLUS],
         )
-        register_tool(
-            tools.start_unprivileged, name="start", annotations=Hint.IDEMPOTENT, icons=[Icons.PLAY]
+        registry.tool(
+            policy.confirmation_for("start").wrap(tools.start_unprivileged),
+            name="start",
+            annotations=Hint.IDEMPOTENT,
+            icons=[Icons.PLAY],
         )
-        register_tool(tools.restart_unprivileged, name="restart", icons=[Icons.ARROWS_ROTATE])
-        register_tool(
+        registry.tool(
+            policy.confirmation_for("restart").wrap(tools.restart_unprivileged),
+            name="restart",
+            icons=[Icons.ARROWS_ROTATE],
+        )
+        registry.tool(
             tools.write_unprivileged, name="write", annotations=Hint.DESTRUCTIVE, icons=[Icons.PEN]
         )
-        register_tool(
+        registry.tool(
             tools.exec_unprivileged,
             name="exec",
             annotations=Hint.DESTRUCTIVE | Hint.OPEN_WORLD,
@@ -120,34 +147,49 @@ def build(
         )
     else:
         if network:
-            register_tool(
+            registry.tool(
                 fixed_network_create(network),
                 name="create",
                 annotations=Hint.OPEN_WORLD,
                 icons=[Icons.PLUS],
             )
         else:
-            register_tool(tools.create, annotations=Hint.OPEN_WORLD, icons=[Icons.PLUS])
-        register_tool(tools.start, annotations=Hint.IDEMPOTENT, icons=[Icons.PLAY])
-        register_tool(tools.restart, icons=[Icons.ARROWS_ROTATE])
-        register_tool(tools.write, annotations=Hint.DESTRUCTIVE, icons=[Icons.PEN])
-        register_tool(
+            registry.tool(tools.create, annotations=Hint.OPEN_WORLD, icons=[Icons.PLUS])
+        registry.tool(
+            policy.confirmation_for("start").wrap(tools.start),
+            annotations=Hint.IDEMPOTENT,
+            icons=[Icons.PLAY],
+        )
+        registry.tool(
+            policy.confirmation_for("restart").wrap(tools.restart), icons=[Icons.ARROWS_ROTATE]
+        )
+        registry.tool(tools.write, annotations=Hint.DESTRUCTIVE, icons=[Icons.PEN])
+        registry.tool(
             tools.exec, annotations=Hint.DESTRUCTIVE | Hint.OPEN_WORLD, icons=[Icons.TERMINAL]
         )
 
-    register_tool(tools.stop, annotations=Hint.IDEMPOTENT, icons=[Icons.STOP])
-    register_tool(tools.commit, annotations=Hint.DESTRUCTIVE, icons=[Icons.FLOPPY_DISK])
-    register_tool(tools.create_volume, annotations=Hint.IDEMPOTENT, icons=[Icons.HARD_DRIVE])
-    register_tool(tools.remove, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
-    register_tool(tools.remove_image, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
-    register_tool(tools.remove_volume, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
+    registry.tool(
+        policy.confirmation_for("stop").wrap(tools.stop),
+        annotations=Hint.IDEMPOTENT,
+        icons=[Icons.STOP],
+    )
+    registry.tool(tools.commit, annotations=Hint.DESTRUCTIVE, icons=[Icons.FLOPPY_DISK])
+    registry.tool(tools.create_volume, annotations=Hint.IDEMPOTENT, icons=[Icons.HARD_DRIVE])
+    registry.tool(tools.remove, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
+    registry.tool(tools.remove_image, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
+    registry.tool(tools.remove_volume, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     if network:
-        register_tool(
+        registry.tool(
             prune_fixed_network, name="prune", annotations=Hint.DESTRUCTIVE, icons=[Icons.BROOM]
         )
     else:
-        register_tool(tools.prune, annotations=Hint.DESTRUCTIVE, icons=[Icons.BROOM])
-    register_tool(tools.pull, streaming=True, annotations=Hint.OPEN_WORLD, icons=[Icons.DOWNLOAD])
+        registry.tool(tools.prune, annotations=Hint.DESTRUCTIVE, icons=[Icons.BROOM])
+    registry.tool(
+        policy.confirmation_for("pull").wrap(tools.pull),
+        streaming=True,
+        annotations=Hint.OPEN_WORLD,
+        icons=[Icons.DOWNLOAD],
+    )
 
     registry.resource(
         "docker://info", resources.info, mime_type="application/json", icons=[Icons.CIRCLE_INFO]
