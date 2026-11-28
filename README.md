@@ -79,7 +79,7 @@ For example, call `create` with:
 {"image": "redis:7-alpine", "name": "cache", "volumes": ["cache-data:/data"]}
 ```
 
-Before reading a file resource or calling `write`, `exec`, `start` or `restart`,
+Before reading a file resource or calling `read`, `write`, `exec`, `start` or `restart`,
 the server inspects the target container. It rejects host mounts, extra capabilities or devices,
 shared host namespaces, custom runtimes and relaxed security settings.
 New containers use `no-new-privileges` and the default bridge network unless
@@ -217,16 +217,19 @@ start a new one.
 | `start`, `stop`, `restart` | The obvious things, reporting the state that followed |
 | `wait` | Hold until it is running, stopped, or healthy |
 | `exec` | Run a command inside it -- **asks unless the command only reads** |
+| `read` | Read a complete file from a running or stopped container |
 | `write` | Put a file into it, running or not |
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
 | `pull` | Download an image, reporting progress |
 
-Read complete files through `docker://containers/{name}/files{+path}`, including
-from stopped containers. Append the absolute path with its slashes. For example,
-use `docker://containers/cache/files/tmp/screenshot.png` for `/tmp/screenshot.png`.
-Percent-encode literal URI delimiters such as `#` and `?` in filenames. The
-resource uses the file signature for PNG, JPEG, GIF, WebP, PDF, ZIP and gzip.
-Other binary files use `application/octet-stream`.
+Call `read` with `container` and an absolute `path`. It returns UTF-8 text,
+an image block, or an embedded resource with the binary file. The server
+detects PNG, JPEG, GIF, WebP, PDF, ZIP and gzip by signature. Other binary
+files use `application/octet-stream`.
+
+You can also read the complete file through `docker://containers/{name}/files{+path}`.
+For example, use `docker://containers/cache/files/tmp/screenshot.png` for
+`/tmp/screenshot.png`. Percent-encode URI delimiters such as `#` and `?` in filenames.
 
 By default, `create` runs Docker's init as PID 1 to reap orphaned processes.
 This helps when `sleep infinity` keeps the container running and `exec` starts

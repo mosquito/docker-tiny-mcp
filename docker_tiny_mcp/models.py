@@ -81,6 +81,10 @@ class ExecRequest(ContainerRef):
     user: str | None = Field(None, description='Who to run it as, such as "postgres".')
 
 
+class ReadRequest(ContainerRef):
+    path: str = Field(description="Absolute path inside the container.")
+
+
 class WriteRequest(ContainerRef):
     path: str = Field(description="Absolute path to write, inside the container.")
     content: str = Field(description="What the file is to hold. It replaces what is there.")

@@ -11,13 +11,14 @@ from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .resources import templates
 from .tools.create import fixed_network_create, unprivileged_create
 from .tools.prune import prune_fixed_network
+from .tools.read import read, read_unprivileged
 
 INSTRUCTIONS = (
     "Inspect and control Docker. Start with `containers` to find a target. "
     "Read `docker://containers/{name}` for details, and use `logs`, `stats` "
     "and `events` to investigate. Read `docker://info` to identify the daemon.\n\n"
-    "Append an absolute path to `docker://containers/{name}/files` to read a file, "
-    "for example `docker://containers/cache/files/tmp/note.txt`.\n\n"
+    "Use `read` with a container name and an absolute path to read a complete file. "
+    "You can also read it through `docker://containers/{name}/files{+path}`.\n\n"
     "To change something: `create` makes and starts a container, `start`, "
     "`stop` and `restart` do the obvious, `wait` holds until a container is "
     "running or healthy, `exec` runs a command inside one, and `write` puts a "
@@ -30,7 +31,7 @@ INSTRUCTIONS = (
     "you installed, its purpose, and how to reproduce it. Include the working "
     "directory, commands, volume names and mount paths, and environment "
     "variable names. Keep secrets out of the file and the container. To use a "
-    "saved image, find it in `images` and read `/AGENTS.md` from a container "
+    "saved image, find it in `images` and use `read` on `/AGENTS.md` in a container "
     "created from that image.\n\n"
     "Reading never asks, and neither does a command that only reads, such as "
     "`ls` or `cat`. What cannot be undone -- `remove`, `remove_image`, "
@@ -76,6 +77,12 @@ def build(
     registry.tool(tools.stats, annotations=WATCHES, icons=[Icons.CHART_LINE])
     registry.tool(tools.events, annotations=WATCHES, icons=[Icons.CLOCK_ROTATE_LEFT])
     registry.tool(tools.wait, annotations=WATCHES, icons=[Icons.HOURGLASS_HALF])
+    registry.tool(
+        read_unprivileged if unprivileged else read,
+        name="read",
+        annotations=READS,
+        icons=[Icons.FILE],
+    )
 
     if unprivileged:
         registry.tool(

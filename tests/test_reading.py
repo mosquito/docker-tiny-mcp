@@ -38,6 +38,7 @@ async def test_the_server_says_what_it_offers(url):
         "stop",
         "restart",
         "wait",
+        "read",
         "write",
         "exec",
         "remove",
@@ -124,6 +125,7 @@ async def test_anything_destructive_says_so(url):
     assert tools["exec"].annotations["destructiveHint"] is True
     assert tools["write"].annotations["destructiveHint"] is True
     assert tools["containers"].annotations["readOnlyHint"] is True
+    assert tools["read"].annotations["readOnlyHint"] is True
 
 
 async def test_listing_containers_shows_the_running_ones(url):

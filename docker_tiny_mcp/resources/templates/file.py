@@ -28,6 +28,14 @@ FILE_SIGNATURES = (
 )
 
 
+def file_blob(args: ContainerFile, content: bytes, mime_type: str) -> BlobResourceContents:
+    return BlobResourceContents(
+        uri=f"docker://containers/{args.name}/files{quote(args.path)}",
+        blob=b64encode(content).decode("ascii"),
+        mime_type=mime_type,
+    )
+
+
 async def file_contents(
     args: ContainerFile, container: DockerContainer
 ) -> str | bytes | BlobResourceContents:
@@ -50,11 +58,7 @@ async def file_contents(
     if content.startswith(b"RIFF") and content[8:12] == b"WEBP":
         mime_type = "image/webp"
     if mime_type is not None:
-        return BlobResourceContents(
-            uri=f"docker://containers/{args.name}/files{quote(path)}",
-            blob=b64encode(content).decode("ascii"),
-            mime_type=mime_type,
-        )
+        return file_blob(args, content, mime_type)
     if b"\0" not in content:
         try:
             return content.decode("utf-8")

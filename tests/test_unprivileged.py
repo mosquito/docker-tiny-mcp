@@ -8,7 +8,14 @@ from urllib.parse import quote
 
 import pytest
 from aiodocker.exceptions import DockerError
-from aiohttp_tiny_mcp import BlobResourceContents, Client, ClientError, Registry
+from aiohttp_tiny_mcp import (
+    BlobResourceContents,
+    Client,
+    ClientError,
+    EmbeddedResource,
+    ImageContent,
+    Registry,
+)
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from fake_docker import CACHE, WORKER
 
@@ -375,6 +382,7 @@ async def test_existing_unsafe_container_cannot_execute(url, fake, configuration
 @pytest.mark.parametrize(
     "tool,arguments",
     [
+        ("read", {"path": "/etc/redis.conf"}),
         ("write", {"path": "/etc/redis.conf", "content": "overwrite"}),
         ("exec", {"command": ["ls"]}),
         ("start", {}),
@@ -424,7 +432,7 @@ async def test_unprivileged_file_resource_checks_container_access(url, fake):
 
 
 @pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
-async def test_file_resource_returns_images_by_signature(url, fake):
+async def test_file_reads_return_images_by_signature(url, fake):
     files = {
         "image/png": b"\x89PNG\r\n\x1a\n" + bytes(300_000),
         "image/jpeg": b"\xff\xd8\xff" + b"pixels",
@@ -447,13 +455,19 @@ async def test_file_resource_returns_images_by_signature(url, fake):
             assert block.uri == uri
             assert block.mime_type == kind
             assert b64decode(block.blob) == data
+            tool_result = await client.call_tool(
+                "read", {"container": "worker", "path": f"/{kind}"}
+            )
+            image = tool_result.content[0]
+            assert isinstance(image, ImageContent)
+            assert (image.mime_type, b64decode(image.data)) == (kind, data)
 
         text = await client.read_resource("docker://containers/worker/files/not-image.png")
         assert text.contents[0].text == "still plain text"
 
 
 @pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
-async def test_file_resource_returns_complete_binary_data(url, fake):
+async def test_file_reads_return_complete_data(url, fake):
     files = {
         "/tmp/raw%20 #": (b"\0\x01\x02", "application/octet-stream"),
         "/large": (b" " * 300_000 + b"\xff", "application/octet-stream"),
@@ -473,8 +487,14 @@ async def test_file_resource_returns_complete_binary_data(url, fake):
             blob = result.contents[0]
             assert isinstance(blob, BlobResourceContents)
             assert (blob.uri, blob.mime_type, b64decode(blob.blob)) == (uri, mime_type, data)
+            tool_result = await client.call_tool("read", {"container": "worker", "path": path})
+            embedded = tool_result.content[0]
+            assert isinstance(embedded, EmbeddedResource)
+            assert embedded.resource == blob
         text = await client.read_resource("docker://containers/worker/files/long-text")
         assert text.contents[0].text == "hello\n" * 60_000
+        tool_text = await client.call_tool("read", {"container": "worker", "path": "/long-text"})
+        assert tool_text.content[0].text == text.contents[0].text
 
     async with Client(url + "?resources=tool", MODERN) as client:
         await client.initialize()
