@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from aiodocker import Docker
-from aiohttp_tiny_mcp import Hint, Registry
+from aiohttp_tiny_mcp import Hint, Icons, Registry
 
 from . import prompts, resources, tools
 from .consent import Policy
@@ -20,6 +20,15 @@ INSTRUCTIONS = (
     "`stop` and `restart` do the obvious, `wait` holds until a container is "
     "running or healthy, `exec` runs a command inside one, and `write` puts a "
     "file into one. `prune`, `remove` and `remove_image` reclaim space.\n\n"
+    "Use `create_volume` to make a named volume with a description. "
+    "Check `volumes` for its description and the containers that mount it.\n\n"
+    "To save a prepared container as a `localhost/` image, write `/AGENTS.md` "
+    "at its root, then use `stop`, then `commit`. Record its base image and what "
+    "you installed, its purpose, and how to reproduce it. Include the working "
+    "directory, commands, volume names and mount paths, and environment "
+    "variable names. Keep secrets out of the file and the container. To use a "
+    "saved image, find it in `images` and read `/AGENTS.md` from a container "
+    "created from that image.\n\n"
     "Reading never asks, and neither does a command that only reads, such as "
     "`ls` or `cat`. What cannot be undone -- `remove`, `remove_image`, "
     "`prune`, and a command that is not merely reading -- asks once, and the "
@@ -53,60 +62,97 @@ def build(
             "\n\nThe network is fixed by the server; network management is disabled."
         )
 
-    registry.tool(tools.containers, annotations=READS)
-    registry.tool(tools.container, annotations=READS)
-    registry.tool(tools.images, annotations=READS)
+    registry.tool(tools.containers, annotations=READS, icons=[Icons.BOX])
+    registry.tool(tools.container, annotations=READS, icons=[Icons.BOX])
+    registry.tool(tools.images, annotations=READS, icons=[Icons.LAYER_GROUP])
     if not network:
-        registry.tool(tools.networks, annotations=READS)
-    registry.tool(tools.volumes, annotations=READS)
-    registry.tool(tools.info, annotations=READS)
-    registry.tool(tools.logs, annotations=WATCHES)
-    registry.tool(tools.stats, annotations=WATCHES)
-    registry.tool(tools.events, annotations=WATCHES)
-    registry.tool(tools.wait, annotations=WATCHES)
+        registry.tool(tools.networks, annotations=READS, icons=[Icons.NETWORK_WIRED])
+    registry.tool(tools.volumes, annotations=READS, icons=[Icons.HARD_DRIVE])
+    registry.tool(tools.info, annotations=READS, icons=[Icons.CIRCLE_INFO])
+    registry.tool(tools.logs, annotations=WATCHES, icons=[Icons.FILE_LINES])
+    registry.tool(tools.stats, annotations=WATCHES, icons=[Icons.CHART_LINE])
+    registry.tool(tools.events, annotations=WATCHES, icons=[Icons.CLOCK_ROTATE_LEFT])
+    registry.tool(tools.wait, annotations=WATCHES, icons=[Icons.HOURGLASS_HALF])
 
     if unprivileged:
-        registry.tool(unprivileged_create(network), name="create", annotations=Hint.OPEN_WORLD)
-        registry.tool(tools.read_unprivileged, name="read", annotations=READS)
-        registry.tool(tools.start_unprivileged, name="start", annotations=Hint.IDEMPOTENT)
-        registry.tool(tools.restart_unprivileged, name="restart")
-        registry.tool(tools.write_unprivileged, name="write", annotations=Hint.DESTRUCTIVE)
         registry.tool(
-            tools.exec_unprivileged, name="exec", annotations=Hint.DESTRUCTIVE | Hint.OPEN_WORLD
+            unprivileged_create(network),
+            name="create",
+            annotations=Hint.OPEN_WORLD,
+            icons=[Icons.PLUS],
+        )
+        registry.tool(tools.read_unprivileged, name="read", annotations=READS, icons=[Icons.FILE])
+        registry.tool(
+            tools.start_unprivileged, name="start", annotations=Hint.IDEMPOTENT, icons=[Icons.PLAY]
+        )
+        registry.tool(tools.restart_unprivileged, name="restart", icons=[Icons.ARROWS_ROTATE])
+        registry.tool(
+            tools.write_unprivileged, name="write", annotations=Hint.DESTRUCTIVE, icons=[Icons.PEN]
+        )
+        registry.tool(
+            tools.exec_unprivileged,
+            name="exec",
+            annotations=Hint.DESTRUCTIVE | Hint.OPEN_WORLD,
+            icons=[Icons.TERMINAL],
         )
     else:
         if network:
-            registry.tool(fixed_network_create(network), name="create", annotations=Hint.OPEN_WORLD)
+            registry.tool(
+                fixed_network_create(network),
+                name="create",
+                annotations=Hint.OPEN_WORLD,
+                icons=[Icons.PLUS],
+            )
         else:
-            registry.tool(tools.create, annotations=Hint.OPEN_WORLD)
-        registry.tool(tools.read, annotations=READS)
-        registry.tool(tools.start, annotations=Hint.IDEMPOTENT)
-        registry.tool(tools.restart)
-        registry.tool(tools.write, annotations=Hint.DESTRUCTIVE)
-        registry.tool(tools.exec, annotations=Hint.DESTRUCTIVE | Hint.OPEN_WORLD)
+            registry.tool(tools.create, annotations=Hint.OPEN_WORLD, icons=[Icons.PLUS])
+        registry.tool(tools.read, annotations=READS, icons=[Icons.FILE])
+        registry.tool(tools.start, annotations=Hint.IDEMPOTENT, icons=[Icons.PLAY])
+        registry.tool(tools.restart, icons=[Icons.ARROWS_ROTATE])
+        registry.tool(tools.write, annotations=Hint.DESTRUCTIVE, icons=[Icons.PEN])
+        registry.tool(
+            tools.exec, annotations=Hint.DESTRUCTIVE | Hint.OPEN_WORLD, icons=[Icons.TERMINAL]
+        )
 
-    registry.tool(tools.stop, annotations=Hint.IDEMPOTENT)
-    registry.tool(tools.remove, annotations=Hint.DESTRUCTIVE)
-    registry.tool(tools.remove_image, annotations=Hint.DESTRUCTIVE)
+    registry.tool(tools.stop, annotations=Hint.IDEMPOTENT, icons=[Icons.STOP])
+    registry.tool(tools.commit, annotations=Hint.DESTRUCTIVE, icons=[Icons.FLOPPY_DISK])
+    registry.tool(tools.create_volume, annotations=Hint.IDEMPOTENT, icons=[Icons.HARD_DRIVE])
+    registry.tool(tools.remove, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
+    registry.tool(tools.remove_image, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     if network:
-        registry.tool(prune_fixed_network, name="prune", annotations=Hint.DESTRUCTIVE)
+        registry.tool(
+            prune_fixed_network, name="prune", annotations=Hint.DESTRUCTIVE, icons=[Icons.BROOM]
+        )
     else:
-        registry.tool(tools.prune, annotations=Hint.DESTRUCTIVE)
-    registry.tool(tools.pull, streaming=True, annotations=Hint.OPEN_WORLD)
+        registry.tool(tools.prune, annotations=Hint.DESTRUCTIVE, icons=[Icons.BROOM])
+    registry.tool(tools.pull, streaming=True, annotations=Hint.OPEN_WORLD, icons=[Icons.DOWNLOAD])
 
-    registry.resource("docker://info", resources.info, mime_type="application/json")
-    registry.resource("docker://containers", resources.containers, mime_type="application/json")
+    registry.resource(
+        "docker://info", resources.info, mime_type="application/json", icons=[Icons.CIRCLE_INFO]
+    )
+    registry.resource(
+        "docker://containers", resources.containers, mime_type="application/json", icons=[Icons.BOX]
+    )
     registry.resource(
         "docker://containers/{name}",
         templates.container,
         name="container",
         mime_type="application/json",
+        icons=[Icons.BOX],
+        cache_ttl=5,
+        cache_scope="private",
     )
-    registry.resource("docker://containers/{name}/logs", templates.logs, name="container-logs")
-    registry.resource("docker://images", resources.images, mime_type="application/json")
+    registry.resource(
+        "docker://containers/{name}/logs",
+        templates.logs,
+        name="container-logs",
+        icons=[Icons.FILE_LINES],
+    )
+    registry.resource(
+        "docker://images", resources.images, mime_type="application/json", icons=[Icons.LAYER_GROUP]
+    )
 
-    registry.prompt(prompts.diagnose, title="Diagnose a container")
-    registry.prompt(prompts.reclaim, title="Find space to reclaim")
+    registry.prompt(prompts.diagnose, title="Diagnose a container", icons=[Icons.MAGNIFYING_GLASS])
+    registry.prompt(prompts.reclaim, title="Find space to reclaim", icons=[Icons.BROOM])
 
     registry.completions(prompts.complete)
     return registry

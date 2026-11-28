@@ -20,7 +20,8 @@ from .results import outcome, settled
 async def restart(args: StopRequest, client: Docker, ex: Exchange) -> Done:
     """Stop and start a container. The usual first thing to try."""
     found = await daemon.find(client, args.container)
-    await found.restart(timeout=args.seconds)
+    async with daemon.reserve(ex.registry.session_store, "container", found.id):
+        await found.restart(timeout=args.seconds)
     await publish(ex.registry, "docker://containers")
     return outcome(args.container, "restart", await settled(found), "running")
 

@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import json
+import sys
+from urllib.parse import quote
+
 import pytest
-from aiohttp_tiny_mcp import Client, ClientError
+from aiohttp_tiny_mcp import Client, ClientError, StdioClient
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 
 pytestmark = pytest.mark.asyncio
@@ -31,6 +35,8 @@ async def test_the_server_says_what_it_offers(url):
         "stats",
         "info",
         "create",
+        "create_volume",
+        "commit",
         "start",
         "stop",
         "restart",
@@ -54,6 +60,53 @@ async def test_every_tool_says_what_it_is_for(url):
     for tool in tools:
         assert tool.description, tool.name
         assert len(tool.description) > 40, f"{tool.name}: too terse to choose by"
+
+
+@pytest.mark.parametrize("revision", ["2025-06-18", "2025-11-25", "2026-07-28"])
+async def test_catalogue_icons_follow_the_protocol_revision(url, revision):
+    async with Client(url, AdapterSet.default().by_version[revision]) as client:
+        await client.initialize()
+        entries = (
+            await client.list_tools()
+            + await client.list_resources()
+            + await client.list_resource_templates()
+            + await client.list_prompts()
+        )
+
+    for entry in entries:
+        if revision == "2025-06-18":
+            assert entry.icons is None
+        else:
+            assert [icon.theme for icon in entry.icons] == ["light", "dark"]
+            assert all(
+                icon.src.startswith("data:image/png;base64,iVBORw0KGgo") for icon in entry.icons
+            )
+
+
+async def test_stdio_resource_tools_and_server_metadata(docker_url, tmp_path):
+    async with StdioClient.spawn(
+        sys.executable,
+        "-m",
+        "docker_tiny_mcp",
+        "--stdio",
+        "--docker-url",
+        docker_url,
+        "--state",
+        str(tmp_path / "stdio.sqlite3"),
+        "--stdio-resources",
+        "tool",
+        adapter=MODERN,
+    ) as client:
+        found = await client.initialize()
+        catalogue = await client.request_method("tools/list")
+        result = await client.call_tool("mcp_resources_read", {"uri": "mcp-prompt:///reclaim"})
+
+    info = found["_meta"]["io.modelcontextprotocol/serverInfo"]
+    assert info["websiteUrl"] == "https://github.com/mosquito/docker-tiny-mcp"
+    assert [icon["theme"] for icon in info["icons"]] == ["light", "dark"]
+    assert (catalogue["ttlMs"], catalogue["cacheScope"]) == (60_000, "private")
+    messages = json.loads(result.content[0].text)["messages"]
+    assert "Find what is taking space" in messages[0]["content"]["text"]
 
 
 async def test_anything_destructive_says_so(url):
@@ -178,6 +231,8 @@ async def test_resources_read_the_same_things(url):
     assert "cache" in listed.contents[0].text
     assert "healthy" in one.contents[0].text
     assert "ValueError" in written.contents[0].text
+    assert (one.ttl_ms, one.cache_scope) == (5_000, "private")
+    assert listed.ttl_ms == written.ttl_ms == 0
 
 
 async def test_a_resource_that_matches_nothing_is_refused(url):
@@ -212,3 +267,16 @@ async def test_the_prompts_say_how_to_go_about_it(url):
     assert "worker" in diagnose.messages[0].content.text
     assert "logs" in diagnose.messages[0].content.text
     assert "Do not remove" in reclaim.messages[0].content.text
+
+
+async def test_http_prompts_can_be_read_as_resources(url):
+    async with Client(url + "?prompts=resource", MODERN) as client:
+        await client.initialize()
+        templates = {entry.uri_template for entry in await client.list_resource_templates()}
+        template = "mcp-prompt:///diagnose?arguments={arguments}"
+        assert template in templates
+        arguments = quote(json.dumps({"container": "worker"}), safe="")
+        result = await client.read_resource(template.replace("{arguments}", arguments))
+
+    messages = json.loads(result.contents[0].text)["messages"]
+    assert "Container worker" in messages[0]["content"]["text"]

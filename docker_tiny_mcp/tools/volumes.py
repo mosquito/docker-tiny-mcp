@@ -35,16 +35,17 @@ def volume_of(raw: dict[str, Any], users: Mapping[str, list[str]] | None = None)
         driver=str(raw.get("Driver", "")),
         mountpoint=str(raw.get("Mountpoint", "")),
         created=daemon.when(raw.get("CreatedAt")),
+        description=str((raw.get("Labels") or {}).get("description") or ""),
         used_by=sorted((users or {}).get(name, [])),
     )
 
 
 async def volumes(args: NameFilter, client: Docker) -> Volumes:
-    """List volumes, and which containers mount them.
+    """List volumes with their descriptions and the containers that mount them.
 
     `used_by` is empty where a volume holds data nothing is reading -- which
     is either space to reclaim or a service that lost its data, so read the
-    name before removing it.
+    name and description before removing it.
     """
     users = mounters(await daemon.containers(client, all=True))
     async with clear("listing volumes"):

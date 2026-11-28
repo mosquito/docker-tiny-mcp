@@ -25,7 +25,8 @@ async def start(args: ContainerRef, client: Docker, ex: Exchange) -> Done:
     once is reported as dead rather than as started.
     """
     found = await daemon.find(client, args.container)
-    await found.start()
+    async with daemon.reserve(ex.registry.session_store, "container", found.id):
+        await found.start()
     await publish(ex.registry, "docker://containers")
     return outcome(args.container, "start", await settled(found), "running")
 

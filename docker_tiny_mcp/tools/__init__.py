@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+from .commit import commit
 from .container import container
 from .containers import containers
 from .create import create
+from .create_volume import create_volume
 from .events import events
 from .exec import exec, exec_unprivileged
 from .images import images
@@ -26,9 +28,11 @@ from .wait import wait
 from .write import write, write_unprivileged
 
 __all__ = [
+    "commit",
     "container",
     "containers",
     "create",
+    "create_volume",
     "events",
     "exec",
     "exec_unprivileged",

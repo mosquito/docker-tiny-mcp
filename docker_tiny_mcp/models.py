@@ -142,9 +142,11 @@ class FixedNetworkCreateRequest(CreateOptions):
     model_config = ConfigDict(extra="forbid")
 
 
+VOLUME_NAME = r"[a-zA-Z0-9][a-zA-Z0-9_.-]*"
+
 NamedVolume = Annotated[
     str,
-    StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*:/[^:\x00\r\n]+(?::ro|:rw)?$"),
+    StringConstraints(pattern=rf"^{VOLUME_NAME}:/[^:\x00\r\n]+(?::ro|:rw)?$"),
 ]
 
 
@@ -156,6 +158,13 @@ class UnprivilegedCreateRequest(FixedNetworkCreateRequest):
             "Missing volumes are created with the local driver. Host paths are forbidden."
         ),
     )
+
+
+class CreateVolumeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=rf"^{VOLUME_NAME}$", description="Name of the Docker volume.")
+    description: str = Field(min_length=1, description="What the volume holds or is for.")
 
 
 class WaitRequest(ContainerRef):
@@ -183,6 +192,23 @@ class ImageRef(BaseModel):
 
 class PullRequest(BaseModel):
     image: str = Field(description='Image to pull, such as "redis:7-alpine".')
+
+
+class CommitRequest(ContainerRef):
+    model_config = ConfigDict(extra="forbid")
+
+    image: str = Field(
+        pattern=r"^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$",
+        description='Repository and tag, such as "dev-env:v1". The server adds "localhost/".',
+    )
+    description: str = Field(min_length=1, description="What this image contains and is for.")
+    overwrite: bool = Field(False, description="Allow replacing an existing tag.")
+
+
+class Committed(BaseModel):
+    id: str
+    image: str
+    note: str
 
 
 class PruneRequest(BaseModel):
@@ -268,6 +294,7 @@ class Image(BaseModel):
     tags: list[str]
     size_mb: float
     created: str = Field(description="When it was built, ISO-8601.")
+    description: str = ""
     used_by: list[str] = Field(
         default_factory=list,
         description="Containers holding it, running or not. Empty means safe to remove.",
@@ -299,6 +326,7 @@ class Volume(BaseModel):
     driver: str
     mountpoint: str
     created: str | None = None
+    description: str = ""
     used_by: list[str] = Field(
         default_factory=list, description="Containers mounting it. Empty means safe to remove."
     )
@@ -307,6 +335,11 @@ class Volume(BaseModel):
 class Volumes(BaseModel):
     volumes: list[Volume]
     total: int
+
+
+class CreatedVolume(BaseModel):
+    name: str
+    description: str
 
 
 class LogLine(BaseModel):

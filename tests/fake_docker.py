@@ -151,6 +151,11 @@ class FakeDocker:
             WORKER: container(WORKER, "worker", image="python:3.12", state="exited"),
         }
         self.images = list(IMAGES)
+        self.image_files: dict[str, dict[str, bytes]] = {}
+        self.committed: list[dict[str, Any]] = []
+        self.commit_started = asyncio.Event()
+        self.commit_ready = asyncio.Event()
+        self.commit_ready.set()
         self.networks = list(NETWORKS)
         self.volumes = [dict(volume) for volume in VOLUMES]
         self.inspect_overrides: dict[str, dict[str, Any]] = {}
@@ -226,9 +231,11 @@ class FakeDocker:
         app.router.add_post("/{api:v[0-9.]+}/containers/{id}/restart", self.restart)
         app.router.add_delete("/{api:v[0-9.]+}/containers/{id}", self.remove)
         app.router.add_post("/{api:v[0-9.]+}/containers/{id}/exec", self.make_exec)
+        app.router.add_post("/{api:v[0-9.]+}/commit", self.commit)
         app.router.add_post("/{api:v[0-9.]+}/exec/{id}/start", self.start_exec)
         app.router.add_get("/{api:v[0-9.]+}/exec/{id}/json", self.inspect_exec)
         app.router.add_get("/{api:v[0-9.]+}/images/json", self.list_images)
+        app.router.add_get("/{api:v[0-9.]+}/images/{name:.+}/json", self.inspect_image)
         app.router.add_post("/{api:v[0-9.]+}/images/create", self.pull)
         app.router.add_post("/{api:v[0-9.]+}/images/prune", self.prune_images)
         app.router.add_delete("/{api:v[0-9.]+}/images/{name:.+}", self.remove_image)
@@ -394,7 +401,8 @@ class FakeDocker:
         self.containers[identity] = container(
             identity, name, image=str(config.get("Image", "")), state="created"
         )
-        self.files[identity] = {}
+        image = self.find_image(config.get("Image", ""))
+        self.files[identity] = dict(self.image_files.get(image["Id"], {})) if image else {}
         host = config.get("HostConfig", {})
         self.inspect_overrides[identity] = {
             "HostConfig": host,
@@ -471,6 +479,38 @@ class FakeDocker:
     async def list_images(self, request: web.Request) -> web.Response:
         return web.json_response(self.images)
 
+    def find_image(self, name: str) -> dict[str, Any] | None:
+        return next(
+            (raw for raw in self.images if name in [raw["Id"], *(raw.get("RepoTags") or [])]),
+            None,
+        )
+
+    async def inspect_image(self, request: web.Request) -> web.Response:
+        image = self.find_image(request.match_info["name"])
+        if image is None:
+            raise web.HTTPNotFound(
+                text='{"message": "No such image"}', content_type="application/json"
+            )
+        return web.json_response(image)
+
+    async def commit(self, request: web.Request) -> web.Response:
+        source = request.query["container"]
+        image = f"{request.query['repo']}:{request.query['tag']}"
+        config = await request.json()
+        self.commit_started.set()
+        await self.commit_ready.wait()
+        self.committed.append({"query": dict(request.query), "config": config})
+        identity = f"sha256:{len(self.committed):064x}"
+        for index, raw in enumerate(self.images):
+            if image in (raw.get("RepoTags") or []):
+                self.images[index] = {
+                    **raw,
+                    "RepoTags": [tag for tag in raw["RepoTags"] if tag != image],
+                }
+        self.images.append({"Id": identity, "RepoTags": [image], "Labels": config.get("Labels")})
+        self.image_files[identity] = dict(self.files.get(source, {}))
+        return web.json_response({"Id": identity}, status=201)
+
     async def remove_image(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]
         self.removed_images.append(name)
@@ -523,7 +563,12 @@ class FakeDocker:
         for volume in self.volumes:
             if volume["Name"] == config["Name"]:
                 return web.json_response(volume)
-        volume = {"Name": config["Name"], "Driver": config.get("Driver", "local"), "Options": {}}
+        volume = {
+            "Name": config["Name"],
+            "Driver": config.get("Driver", "local"),
+            "Options": config.get("DriverOpts", {}),
+            "Labels": config.get("Labels"),
+        }
         self.volumes.append(volume)
         return web.json_response(volume)
 

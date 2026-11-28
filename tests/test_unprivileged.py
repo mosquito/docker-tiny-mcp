@@ -6,7 +6,7 @@ import pytest
 from aiodocker.exceptions import DockerError
 from aiohttp_tiny_mcp import Client, ClientError, Registry
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
-from fake_docker import CACHE
+from fake_docker import CACHE, WORKER
 
 from docker_tiny_mcp.__main__ import Parser, assemble
 from docker_tiny_mcp.consent import Policy
@@ -100,6 +100,128 @@ async def test_named_volume_survives_container_replacement(url, fake):
     assert host["Privileged"] is False
     assert host["SecurityOpt"] == ["no-new-privileges:true"]
     assert host["NetworkMode"] == "bridge"
+
+
+@pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
+async def test_named_volume_description_round_trips(url, fake):
+    fake.volumes.append(
+        {"Name": "external", "Driver": "local", "Labels": {"description": "Backup"}}
+    )
+    args = {"name": "project.data-1", "description": "Project build cache"}
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for _ in range(2):
+            made = await client.call_tool("create_volume", args)
+            assert made.structured_content == args
+        conflict = await client.call_tool("create_volume", {**args, "description": "Other data"})
+        listed = await client.call_tool("volumes", {})
+
+    assert conflict.is_error
+    assert "different description" in conflict.content[0].text
+    assert fake.created_volumes[0] == {
+        "Name": args["name"],
+        "Driver": "local",
+        "Labels": {"description": args["description"]},
+    }
+    descriptions = {
+        item["name"]: item["description"] for item in listed.structured_content["volumes"]
+    }
+    assert descriptions[args["name"]] == args["description"]
+    assert descriptions["external"] == "Backup"
+    assert descriptions["cache-data"] == ""
+
+
+async def test_volume_creation_rejects_driver_options_and_host_paths(url, fake):
+    args = {"name": "local-data", "description": "Build data"}
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for override in (
+            {"name": "/host/data"},
+            {"name": "a:/host/data"},
+            {"path": "/host/data"},
+            {"driver": "nfs"},
+            {"driver_opts": {"device": "/host"}},
+        ):
+            refused = await client.call_tool("create_volume", {**args, **override})
+            assert refused.is_error
+
+    assert fake.created_volumes == []
+
+
+@pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
+async def test_commit_saves_a_prepared_container_as_a_local_image(url, fake):
+    args = {"container": "cache", "image": "project-env:v1", "description": 'Build env for "A"'}
+    async with Client(url, MODERN) as client:
+        found = await client.initialize()
+        assert "`/AGENTS.md`" in found["instructions"]
+        assert "`stop`, then `commit`" in found["instructions"]
+
+        written = await client.call_tool(
+            "write", {"container": "cache", "path": "/AGENTS.md", "content": "Build with make."}
+        )
+        assert not written.is_error
+        stopped = await client.call_tool("stop", {"container": "cache", "seconds": 1})
+        assert stopped.structured_content["state"] == "exited"
+        committed = await client.call_tool("commit", args)
+        image = committed.structured_content["image"]
+        assert image == "localhost/project-env:v1"
+        assert "Mounted volume data is excluded" in committed.structured_content["note"]
+        assert committed.structured_content["id"].startswith("sha256:")
+
+        listed = await client.call_tool("images", {})
+        images = {tag: item for item in listed.structured_content["images"] for tag in item["tags"]}
+        assert images[image]["description"] == args["description"]
+        assert images["redis:7"]["description"] == ""
+        assert "hunter2" not in str(listed.structured_content)
+
+        made = await client.call_tool("create", {"name": "reuse", "image": image, "start": False})
+        assert not made.is_error
+        for path, text in [
+            ("/AGENTS.md", "Build with make."),
+            ("/etc/redis.conf", "maxmemory 256mb\n"),
+        ]:
+            read = await client.call_tool("read", {"container": "reuse", "path": path})
+            assert read.structured_content["text"] == text
+
+        conflict = await client.call_tool("commit", {**args, "description": "Revision two"})
+        assert conflict.is_error
+        assert "already exists" in conflict.content[0].text
+        replaced = await client.call_tool("commit", {**args, "overwrite": True})
+        assert replaced.structured_content["id"] != committed.structured_content["id"]
+
+    assert len(fake.committed) == 2
+    query = fake.committed[0]["query"]
+    assert query == {
+        "container": CACHE,
+        "repo": "localhost/project-env",
+        "tag": "v1",
+        "pause": "0",
+    }
+    assert "REDIS_PASSWORD=hunter2" in fake.committed[0]["config"]["Env"]
+    assert not fake.pulled
+
+
+@pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
+async def test_commit_rejects_live_containers_and_external_image_names(url, fake):
+    fake.containers[WORKER]["State"] = "paused"
+    args = {"image": "project-env:v1", "description": "Build tools"}
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for name in ("cache", "worker"):
+            refused = await client.call_tool("commit", {**args, "container": name})
+            assert refused.is_error
+            assert "Run stop" in refused.content[0].text
+        for image in ("docker.io/project:v1", "localhost/project:v1", "user/project:v1", "project"):
+            refused = await client.call_tool(
+                "commit", {**args, "container": "worker", "image": image}
+            )
+            assert refused.is_error
+            assert "pattern" in refused.content[0].text
+
+    assert fake.containers[CACHE]["State"] == "running"
+    assert fake.containers[WORKER]["State"] == "paused"
+    assert not fake.stopped
+    assert not fake.committed
 
 
 @pytest.mark.parametrize(

@@ -2,15 +2,23 @@
 
 from __future__ import annotations
 
+from asyncio import CancelledError, TimeoutError
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import datetime, timezone
+from time import monotonic
 from typing import Any
 
 from aiodocker import Docker
 from aiodocker.containers import DockerContainer
 from aiodocker.exceptions import DockerError
+from aiohttp_tiny_mcp.storage.sessions import SessionStore
 
-from docker_tiny_mcp.errors import NotFound, clear
+from docker_tiny_mcp.errors import Conflict, NotFound, Unreachable, clear
 from docker_tiny_mcp.models import short
+
+# shortcut: Reservations expire after one hour. Renew them for longer operations.
+RESERVATION_TTL_SECONDS = 3600
 
 
 def name_of(raw: Any) -> str:
@@ -69,3 +77,23 @@ async def state_of(container: DockerContainer) -> dict[str, Any]:
 async def images(client: Docker) -> list[dict[str, Any]]:
     async with clear("listing images"):
         return [dict(item) for item in await client.images.list()]
+
+
+@asynccontextmanager
+async def reserve(store: SessionStore, kind: str, name: str) -> AsyncIterator[None]:
+    """Exclude concurrent writes across workers that share a session store."""
+    # A line break keeps this key out of MCP session headers.
+    key = f"docker-tiny-mcp\n{kind}:{name}"
+    expires = monotonic() + RESERVATION_TTL_SECONDS
+    if not await store.create(key, {}, ttl_seconds=RESERVATION_TTL_SECONDS):
+        raise Conflict(f"another operation is in progress for {kind} {name}")
+    release = True
+    try:
+        yield
+    except (CancelledError, TimeoutError, Unreachable):
+        # Keep the reservation if the daemon can still finish the operation.
+        release = False
+        raise
+    finally:
+        if release and monotonic() < expires:
+            await store.delete(key)

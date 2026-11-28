@@ -160,7 +160,8 @@ async def create_container(
             ) from error
     note = None
     if args.start:
-        await made.start()
+        async with daemon.reserve(ex.registry.session_store, "container", made.id):
+            await made.start()
         state = await settled(made)
         if str(state.get("Status")) != "running":
             note = (

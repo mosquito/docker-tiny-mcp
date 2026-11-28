@@ -46,12 +46,13 @@ def image_of(raw: dict[str, Any], users: Mapping[str, list[str]] | None = None) 
         tags=tags,
         size_mb=round(float(raw.get("Size", 0) or 0) / 1_000_000, 1),
         created=daemon.when(raw.get("Created")) or "",
+        description=str((raw.get("Labels") or {}).get("description") or ""),
         used_by=sorted({name for key in [identity, *tags] for name in holders.get(key, [])}),
     )
 
 
 async def images(args: ImageFilter, client: Docker) -> Images:
-    """List images held locally, with their sizes and what still holds them.
+    """List local images with their sizes, descriptions, and containers that use them.
 
     `used_by` is empty exactly where an image can be removed, so ask with
     `unused` when looking for space. Check here before pulling, too.

@@ -47,6 +47,15 @@ allowed_origin = ["https://docker.example.com"]
 DOCKER_TINY_MCP_ALLOWED_ORIGIN='["https://docker.example.com"]' uv run docker-tiny-mcp
 ```
 
+Open `/console` to browse the MCP catalogue. Clients on MCP `2025-11-25` or
+`2026-07-28` receive light and dark icons for the server and its catalogue entries.
+
+For an HTTP client that lacks native prompts, add `prompts=resource` to the
+endpoint URL. For a client that can only call tools, add `resources=tool` to
+list and read resources and prompts with `mcp_resources_list` and
+`mcp_resources_read`. Over stdio, use `--stdio-prompts resource` or
+`--stdio-resources tool` respectively.
+
 ## Unprivileged mode
 
 Enable runtime checks for host access with `--unprivileged`:
@@ -166,17 +175,16 @@ token = jwt.encode(
 assert (await auth.principal(f"Bearer {token}")).subject == "laptop"
 ```
 
-`--jwt-query-token` also accepts the token as the `token` query argument, for
-a client that sends no header:
+`--jwt-query-token` accepts the `token` query argument if the `Authorization`
+header is empty or missing.
 
 ```
 https://docker.example.com/mcp?token=<token>
 ```
 
-The header wins where both are present. The URL is then a credential: it
-reaches browser history, the client's saved settings and every log that keeps
-the query, so the option is off by default. The endpoint already masks the
-argument in the aiohttp access log, which writes `token=[REDACTED]`.
+A nonempty header takes precedence. The option is off by default because
+the URL can carry credentials into browser history, saved client settings,
+and logs that keep the query. The aiohttp access log writes `token=[REDACTED]`.
 
 A token expires, and the server rejects one without `exp`. Revocation is
 collective: replace the key and restart the server. This is a credential on
@@ -206,6 +214,8 @@ start a new one.
 | `stats` | Processor, memory, network and disk, as rates |
 | `info` | Which daemon this is, its version, and how much it holds |
 | `create` | Make one and start it -- `docker run`, with the flags named |
+| `create_volume` | Create a local named volume with a description shown by `volumes` |
+| `commit` | Save a stopped container as a `localhost/` image with a description |
 | `start`, `stop`, `restart` | The obvious things, reporting the state that followed |
 | `wait` | Hold until it is running, stopped, or healthy |
 | `exec` | Run a command inside it -- **asks unless the command only reads** |
@@ -213,9 +223,24 @@ start a new one.
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
 | `pull` | Download an image, reporting progress |
 
+To reuse a prepared container, write `/AGENTS.md` at its root, stop the
+container and call `commit` with an image name such as `dev-env:v1` and a
+description. The image appears in `images` as `localhost/dev-env:v1`. Set
+`overwrite=true` to replace an existing tag. Read `/AGENTS.md` from a new
+container before using the image. The image keeps environment values and files
+that may contain credentials. Mounted volume data is excluded.
+
+The shared SQLite state file coordinates concurrent MCP operations on the same
+container or image tag. A reservation can last up to one hour after a timeout
+or interrupted request. Direct commands to the Docker daemon bypass these reservations.
+
 Resources: `docker://info`, `docker://containers`,
 `docker://containers/{name}`, `docker://containers/{name}/logs`,
 `docker://images`.
+
+On MCP `2026-07-28`, clients may privately cache catalogue listings for 60
+seconds and `docker://containers/{name}` for 5 seconds. To get current state
+immediately, call the `container` tool. Log reads have a cache lifetime of zero.
 
 Prompts: `diagnose` for a container that misbehaves, `reclaim` for finding
 space. Container and image names are suggested while either is filled in.
