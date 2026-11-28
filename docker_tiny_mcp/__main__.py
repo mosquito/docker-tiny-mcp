@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from importlib.metadata import version
 from pathlib import Path
 from typing import Literal
 
@@ -171,7 +172,7 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker]:
     catalogue = CacheHint(cache_ttl=60, scope="private")
     registry = Registry(
         "docker",
-        "0.1.0",
+        version("docker-tiny-mcp"),
         icons=[Icons.BOX],
         website_url="https://github.com/mosquito/docker-tiny-mcp",
         hub=SqliteHub(storage),

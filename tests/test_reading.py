@@ -80,7 +80,11 @@ async def test_catalogue_icons_follow_the_protocol_revision(url, revision):
             )
 
 
-async def test_stdio_resource_tools_and_server_metadata(docker_url, tmp_path):
+async def test_stdio_resource_tools_and_server_metadata(docker_url, tmp_path, monkeypatch):
+    dist_info = tmp_path / "docker_tiny_mcp-9.8.7.dist-info"
+    dist_info.mkdir()
+    (dist_info / "METADATA").write_text("Name: docker-tiny-mcp\nVersion: 9.8.7\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path))
     async with StdioClient.spawn(
         sys.executable,
         "-m",
@@ -99,6 +103,7 @@ async def test_stdio_resource_tools_and_server_metadata(docker_url, tmp_path):
         result = await client.call_tool("mcp_resources_read", {"uri": "mcp-prompt:///reclaim"})
 
     info = found["_meta"]["io.modelcontextprotocol/serverInfo"]
+    assert info["version"] == "9.8.7"
     assert info["websiteUrl"] == "https://github.com/mosquito/docker-tiny-mcp"
     assert [icon["theme"] for icon in info["icons"]] == ["light", "dark"]
     assert (catalogue["ttlMs"], catalogue["cacheScope"]) == (60_000, "private")
