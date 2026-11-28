@@ -102,6 +102,52 @@ async def test_named_volume_survives_container_replacement(url, fake):
     assert host["NetworkMode"] == "bridge"
 
 
+@pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
+async def test_named_volume_description_round_trips(url, fake):
+    fake.volumes.append(
+        {"Name": "external", "Driver": "local", "Labels": {"description": "Backup"}}
+    )
+    args = {"name": "project.data-1", "description": "Project build cache"}
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for _ in range(2):
+            made = await client.call_tool("create_volume", args)
+            assert made.structured_content == args
+        conflict = await client.call_tool("create_volume", {**args, "description": "Other data"})
+        listed = await client.call_tool("volumes", {})
+
+    assert conflict.is_error
+    assert "different description" in conflict.content[0].text
+    assert fake.created_volumes[0] == {
+        "Name": args["name"],
+        "Driver": "local",
+        "Labels": {"description": args["description"]},
+    }
+    descriptions = {
+        item["name"]: item["description"] for item in listed.structured_content["volumes"]
+    }
+    assert descriptions[args["name"]] == args["description"]
+    assert descriptions["external"] == "Backup"
+    assert descriptions["cache-data"] == ""
+
+
+async def test_volume_creation_rejects_driver_options_and_host_paths(url, fake):
+    args = {"name": "local-data", "description": "Build data"}
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for override in (
+            {"name": "/host/data"},
+            {"name": "a:/host/data"},
+            {"path": "/host/data"},
+            {"driver": "nfs"},
+            {"driver_opts": {"device": "/host"}},
+        ):
+            refused = await client.call_tool("create_volume", {**args, **override})
+            assert refused.is_error
+
+    assert fake.created_volumes == []
+
+
 @pytest.mark.parametrize(
     "volume",
     [

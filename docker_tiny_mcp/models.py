@@ -142,9 +142,11 @@ class FixedNetworkCreateRequest(CreateOptions):
     model_config = ConfigDict(extra="forbid")
 
 
+VOLUME_NAME = r"[a-zA-Z0-9][a-zA-Z0-9_.-]*"
+
 NamedVolume = Annotated[
     str,
-    StringConstraints(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*:/[^:\x00\r\n]+(?::ro|:rw)?$"),
+    StringConstraints(pattern=rf"^{VOLUME_NAME}:/[^:\x00\r\n]+(?::ro|:rw)?$"),
 ]
 
 
@@ -156,6 +158,13 @@ class UnprivilegedCreateRequest(FixedNetworkCreateRequest):
             "Missing volumes are created with the local driver. Host paths are forbidden."
         ),
     )
+
+
+class CreateVolumeRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(pattern=rf"^{VOLUME_NAME}$", description="Name of the Docker volume.")
+    description: str = Field(min_length=1, description="What the volume holds or is for.")
 
 
 class WaitRequest(ContainerRef):
@@ -299,6 +308,7 @@ class Volume(BaseModel):
     driver: str
     mountpoint: str
     created: str | None = None
+    description: str = ""
     used_by: list[str] = Field(
         default_factory=list, description="Containers mounting it. Empty means safe to remove."
     )
@@ -307,6 +317,11 @@ class Volume(BaseModel):
 class Volumes(BaseModel):
     volumes: list[Volume]
     total: int
+
+
+class CreatedVolume(BaseModel):
+    name: str
+    description: str
 
 
 class LogLine(BaseModel):

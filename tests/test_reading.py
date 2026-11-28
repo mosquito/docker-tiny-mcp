@@ -35,6 +35,7 @@ async def test_the_server_says_what_it_offers(url):
         "stats",
         "info",
         "create",
+        "create_volume",
         "start",
         "stop",
         "restart",

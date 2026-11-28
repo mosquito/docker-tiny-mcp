@@ -523,7 +523,12 @@ class FakeDocker:
         for volume in self.volumes:
             if volume["Name"] == config["Name"]:
                 return web.json_response(volume)
-        volume = {"Name": config["Name"], "Driver": config.get("Driver", "local"), "Options": {}}
+        volume = {
+            "Name": config["Name"],
+            "Driver": config.get("Driver", "local"),
+            "Options": config.get("DriverOpts", {}),
+            "Labels": config.get("Labels"),
+        }
         self.volumes.append(volume)
         return web.json_response(volume)
 

@@ -215,6 +215,7 @@ start a new one.
 | `stats` | Processor, memory, network and disk, as rates |
 | `info` | Which daemon this is, its version, and how much it holds |
 | `create` | Make one and start it -- `docker run`, with the flags named |
+| `create_volume` | Create a local named volume with a description shown by `volumes` |
 | `start`, `stop`, `restart` | The obvious things, reporting the state that followed |
 | `wait` | Hold until it is running, stopped, or healthy |
 | `exec` | Run a command inside it -- **asks unless the command only reads** |

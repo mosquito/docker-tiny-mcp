@@ -20,6 +20,8 @@ INSTRUCTIONS = (
     "`stop` and `restart` do the obvious, `wait` holds until a container is "
     "running or healthy, `exec` runs a command inside one, and `write` puts a "
     "file into one. `prune`, `remove` and `remove_image` reclaim space.\n\n"
+    "Use `create_volume` to make a named volume with a description. "
+    "Check `volumes` for its description and the containers that mount it.\n\n"
     "Reading never asks, and neither does a command that only reads, such as "
     "`ls` or `cat`. What cannot be undone -- `remove`, `remove_image`, "
     "`prune`, and a command that is not merely reading -- asks once, and the "
@@ -105,6 +107,7 @@ def build(
         )
 
     registry.tool(tools.stop, annotations=Hint.IDEMPOTENT, icons=[Icons.STOP])
+    registry.tool(tools.create_volume, annotations=Hint.IDEMPOTENT, icons=[Icons.HARD_DRIVE])
     registry.tool(tools.remove, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     registry.tool(tools.remove_image, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     if network:
