@@ -44,6 +44,21 @@ async def test_restricted_schema_and_unknown_arguments(url, fake, adapter):
     assert not fake.created_volumes
 
 
+@pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
+async def test_create_sets_docker_init_and_container_reports_it(url, fake):
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for options in ({"init": True}, {"init": False}, {}):
+            made = await client.call_tool("create", {"image": "redis:7", "start": False, **options})
+            assert not made.is_error
+            detail = await client.call_tool(
+                "container", {"container": made.structured_content["id"]}
+            )
+            assert detail.structured_content["init"] is options.get("init", True)
+            host = fake.created[-1]["config"]["HostConfig"]
+            assert host["Init"] is options.get("init", True)
+
+
 @pytest.mark.parametrize(
     "mount",
     [

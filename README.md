@@ -223,6 +223,11 @@ start a new one.
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
 | `pull` | Download an image, reporting progress |
 
+By default, `create` runs Docker's init as PID 1 to reap orphaned processes.
+This helps when `sleep infinity` keeps the container running and `exec` starts
+background services. Set `init=false` if the container command must run as
+PID 1. The `container` tool reports the configured value.
+
 To reuse a prepared container, write `/AGENTS.md` at its root, stop the
 container and call `commit` with an image name such as `dev-env:v1` and a
 description. The image appears in `images` as `localhost/dev-env:v1`. Set

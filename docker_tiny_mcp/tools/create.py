@@ -66,6 +66,7 @@ def configuration(
     restart: str,
     workdir: str | None,
     user: str | None,
+    init: bool = True,
 ) -> dict[str, Any]:
     """What `containers/create` takes, built from named arguments.
 
@@ -79,7 +80,7 @@ def configuration(
         key, _, binding = port_binding(spec)
         exposed[key] = {}
         bindings.setdefault(key, []).append(binding)
-    host: dict[str, Any] = {"RestartPolicy": {"Name": restart}}
+    host: dict[str, Any] = {"RestartPolicy": {"Name": restart}, "Init": init}
     if bindings:
         host["PortBindings"] = bindings
     if volumes:
@@ -140,6 +141,7 @@ async def create_container(
         restart=args.restart,
         workdir=args.workdir,
         user=args.user,
+        init=args.init,
     )
     if unprivileged:
         await configure_unprivileged(client, args, config)

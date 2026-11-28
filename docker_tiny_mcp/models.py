@@ -126,6 +126,14 @@ class CreateOptions(BaseModel):
     restart: Literal["no", "on-failure", "always", "unless-stopped"] = Field(
         "no", description="Whether the daemon starts it again after it stops."
     )
+    init: bool = Field(
+        True,
+        description=(
+            "Run Docker's init as PID 1 to reap orphaned processes. Enable this when a "
+            "command such as sleep infinity will run daemons through exec. Set false "
+            "if the command must run as PID 1."
+        ),
+    )
     workdir: str | None = Field(None, description="Directory its command starts in.")
     user: str | None = Field(None, description="Who its command runs as.")
     pull: Literal["missing", "always", "never"] = Field(
@@ -275,6 +283,7 @@ class ContainerDetail(BaseModel):
     command: str = Field(description="What it runs, quoted as a shell would.")
     restart_count: int
     restart_policy: str = Field("no", description="What the daemon does after it stops.")
+    init: bool | None = Field(None, description="Use Docker init. Null means the daemon default.")
     health: str | None = Field(None, description="healthy, unhealthy, starting, or absent.")
     exit_code: int | None = Field(None, description="Set once it has stopped.")
     error: str | None = None

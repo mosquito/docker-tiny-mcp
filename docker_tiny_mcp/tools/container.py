@@ -77,6 +77,7 @@ def detail(raw: dict[str, Any]) -> ContainerDetail:
         command=command_of(config, raw),
         restart_count=int(raw.get("RestartCount", 0) or 0),
         restart_policy=str((host.get("RestartPolicy") or {}).get("Name") or "no"),
+        init=host.get("Init"),
         health=str(health) if health else None,
         exit_code=int(exit_code)
         if exit_code is not None and state.get("Status") != "running"
