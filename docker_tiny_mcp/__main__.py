@@ -8,15 +8,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from dataclasses import dataclass
 from pathlib import Path
-from typing import cast
+from typing import Literal
 
 import argclass
 from aiodocker import Docker
 from aiohttp import web
-from aiohttp_tiny_mcp import Endpoint, Principal, Registry, run_stdio
-from aiohttp_tiny_mcp.auth import Authorization, TokenVerifier
+from aiohttp_tiny_mcp import CacheHint, Endpoint, Icons, Registry, run_stdio
+from aiohttp_tiny_mcp.auth import Authorization, Header, Query
 from aiohttp_tiny_mcp.auth.jwt import HMACJWTVerifier
 from aiohttp_tiny_mcp.console import Console
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore, SqliteStorage
@@ -28,24 +27,13 @@ from .server import build
 log = logging.getLogger("docker_tiny_mcp")
 
 
-@dataclass(frozen=True)
-class QueryToken(Authorization):
-    """Bearer authentication that also reads the `token` query argument.
+class QueryToken(Query):
+    """Read the query token only if the Authorization header is absent."""
 
-    A client that cannot send a header sends the token in the URL instead. The
-    URL is then a credential: it reaches browser history, the client's saved
-    settings and every log that keeps the query. The header wins where both
-    are present.
-    """
-
-    query: bool = False
-
-    async def authenticate(self, request: web.Request) -> Principal:
-        if self.query and "Authorization" not in request.headers:
-            supplied = request.query.get("token", "")
-            if supplied:
-                return await self.principal(f"Bearer {supplied}")
-        return await super().authenticate(request)
+    def __call__(self, request: web.Request) -> str | None:
+        if "Authorization" in request.headers:
+            return None
+        return super().__call__(request)
 
 
 class JWT(argclass.Group):
@@ -102,6 +90,16 @@ class Parser(argclass.Parser):
     stdio: bool = argclass.Argument(
         default=False,
         help="Talk over standard input and output instead of listening on a port.",
+    )
+    stdio_resources: Literal["native", "tool"] = argclass.Argument(
+        default="native",
+        choices=("native", "tool"),
+        help="Select native resources or resource tools for stdio clients.",
+    )
+    stdio_prompts: Literal["native", "resource"] = argclass.Argument(
+        default="native",
+        choices=("native", "resource"),
+        help="Add prompts to the resource catalogue for stdio clients.",
     )
     jwt = JWT(
         title="JWT authentication",
@@ -164,25 +162,31 @@ def authentication(parser: Parser) -> Authorization | None:
     if not parser.jwt.audience:
         raise SystemExit("--jwt-audience is required with a pre-shared key")
     verifier = HMACJWTVerifier(key, issuer=parser.jwt.issuer, audience=parser.jwt.audience)
-    # aiohttp-tiny-mcp 0.8.2 names the verifier parameter `credentials`, so the
-    # class does not satisfy that release's own `TokenVerifier` protocol. Drop
-    # the cast after the next release.
-    return QueryToken(
-        cast(TokenVerifier, verifier), resource=parser.jwt.audience, query=parser.jwt.query_token
-    )
+    header = Header("Bearer")
+    sources = (header, QueryToken("token")) if parser.jwt.query_token else (header,)
+    return Authorization(verifier, resource=parser.jwt.audience, sources=sources)
 
 
 def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker]:
     """Build the server from settings, independently of command-line parsing."""
     storage = SqliteStorage(parser.state)
     client = Docker(url=parser.docker_url) if parser.docker_url else Docker()
+    catalogue = CacheHint(cache_ttl=60, scope="private")
     registry = Registry(
         "docker",
         "0.1.0",
+        icons=[Icons.BOX],
+        website_url="https://github.com/mosquito/docker-tiny-mcp",
         hub=SqliteHub(storage),
         session_store=SqliteSessionStore(storage),
         session_ttl_seconds=parser.session_ttl,
         auth=authentication(parser),
+        cache_hints={
+            "tools/list": catalogue,
+            "prompts/list": catalogue,
+            "resources/list": catalogue,
+            "resources/templates/list": catalogue,
+        },
     )
     return (
         build(
@@ -254,7 +258,7 @@ async def stdio(parser: Parser) -> None:
         log.warning("the pre-shared key authenticates HTTP requests only; stdio ignores it")
     tasks = await background(registry, storage, client)
     try:
-        await run_stdio(registry)
+        await run_stdio(registry, resources=parser.stdio_resources, prompts=parser.stdio_prompts)
     finally:
         for task in tasks:
             task.cancel()

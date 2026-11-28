@@ -104,7 +104,7 @@ async def test_a_client_that_cannot_be_asked_removes_nothing(url, fake):
     legacy = AdapterSet.default().by_version["2025-11-25"]
     async with Client(url, legacy) as client:
         await client.initialize()
-        with pytest.raises(ClientError, match="cannot ask"):
+        with pytest.raises(ClientError, match="did not declare the elicitation capability"):
             await client.call_tool("remove", {"container": "worker"})
 
     assert fake.removed == []

@@ -47,6 +47,15 @@ allowed_origin = ["https://docker.example.com"]
 DOCKER_TINY_MCP_ALLOWED_ORIGIN='["https://docker.example.com"]' uv run docker-tiny-mcp
 ```
 
+Open `/console` to browse the MCP catalogue. Clients on MCP `2025-11-25` or
+`2026-07-28` receive light and dark icons for the server and its catalogue entries.
+
+For an HTTP client that lacks native prompts, add `prompts=resource` to the
+endpoint URL. For a client that can only call tools, add `resources=tool` to
+list and read resources and prompts with `mcp_resources_list` and
+`mcp_resources_read`. Over stdio, use `--stdio-prompts resource` or
+`--stdio-resources tool` respectively.
+
 ## Unprivileged mode
 
 Enable runtime checks for host access with `--unprivileged`:
@@ -216,6 +225,10 @@ start a new one.
 Resources: `docker://info`, `docker://containers`,
 `docker://containers/{name}`, `docker://containers/{name}/logs`,
 `docker://images`.
+
+On MCP `2026-07-28`, clients may privately cache catalogue listings for 60
+seconds and `docker://containers/{name}` for 5 seconds. To get current state
+immediately, call the `container` tool. Log reads have a cache lifetime of zero.
 
 Prompts: `diagnose` for a container that misbehaves, `reclaim` for finding
 space. Container and image names are suggested while either is filled in.
