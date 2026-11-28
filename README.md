@@ -216,12 +216,24 @@ start a new one.
 | `info` | Which daemon this is, its version, and how much it holds |
 | `create` | Make one and start it -- `docker run`, with the flags named |
 | `create_volume` | Create a local named volume with a description shown by `volumes` |
+| `commit` | Save a stopped container as a `localhost/` image with a description |
 | `start`, `stop`, `restart` | The obvious things, reporting the state that followed |
 | `wait` | Hold until it is running, stopped, or healthy |
 | `exec` | Run a command inside it -- **asks unless the command only reads** |
 | `write` | Put a file into it, running or not |
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
 | `pull` | Download an image, reporting progress |
+
+To reuse a prepared container, write `/AGENTS.md` at its root, stop the
+container and call `commit` with an image name such as `dev-env:v1` and a
+description. The image appears in `images` as `localhost/dev-env:v1`. Set
+`overwrite=true` to replace an existing tag. Read `/AGENTS.md` from a new
+container before using the image. The image keeps environment values and files
+that may contain credentials. Mounted volume data is excluded.
+
+The shared SQLite state file coordinates concurrent MCP operations on the same
+container or image tag. A reservation can last up to one hour after a timeout
+or interrupted request. Direct commands to the Docker daemon bypass these reservations.
 
 Resources: `docker://info`, `docker://containers`,
 `docker://containers/{name}`, `docker://containers/{name}/logs`,

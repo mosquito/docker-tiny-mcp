@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from aiohttp_tiny_mcp import (
     Client,
@@ -11,6 +13,7 @@ from aiohttp_tiny_mcp import (
     elicit_decline,
 )
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
+from fake_docker import WORKER
 
 pytestmark = pytest.mark.asyncio
 
@@ -52,6 +55,63 @@ async def test_restarting_reports_the_state_it_ended_in(url):
         "health": "healthy",
         "note": None,
     }
+
+
+async def test_commit_excludes_competing_tag_writes_and_container_starts(url, fake):
+    args = {"container": "worker", "image": "project-env:v1", "description": "Build tools"}
+    fake.commit_ready.clear()
+    async with Client(url, MODERN) as first, Client(url, MODERN) as second:
+        await first.initialize()
+        await second.initialize()
+        pending = asyncio.create_task(first.call_tool("commit", args))
+        try:
+            await asyncio.wait_for(fake.commit_started.wait(), timeout=5)
+            other = await second.call_tool("commit", args)
+            start = await second.call_tool("start", {"container": "333333"})
+            assert other.is_error and "in progress for image tag" in other.content[0].text
+            assert start.is_error and "in progress for container" in start.content[0].text
+        finally:
+            fake.commit_ready.set()
+            committed = await pending
+
+    assert not committed.is_error
+    assert len(fake.committed) == 1
+    assert not fake.started
+
+
+async def test_commit_overwrite_asks_before_replacing_a_tag(url, fake):
+    async def deny(request):
+        return elicit_decline()
+
+    args = {"container": "worker", "image": "project-env:v1", "description": "Build tools"}
+    async with Client(url, MODERN, on_ask=deny) as client:
+        await client.initialize()
+        committed = await client.call_tool("commit", args)
+        refused = await client.call_tool("commit", {**args, "overwrite": True})
+
+    assert not committed.is_error
+    assert refused.is_error and "decline" in refused.content[0].text
+    assert len(fake.committed) == 1
+
+
+async def test_commit_rechecks_state_after_a_legacy_confirmation(url, fake):
+    async def allow_after_start(request):
+        fake.containers[WORKER]["State"] = "running"
+        return elicit_accept({"confirmed": True})
+
+    args = {
+        "container": "worker",
+        "image": "project-env:v1",
+        "description": "Build tools",
+        "overwrite": True,
+    }
+    legacy = AdapterSet.default().by_version["2025-11-25"]
+    async with Client(url, legacy, on_ask=allow_after_start) as client:
+        await client.initialize()
+        refused = await client.call_tool("commit", args)
+
+    assert refused.is_error and "Run stop" in refused.content[0].text
+    assert not fake.committed
 
 
 @pytest.mark.parametrize("adapter", EVERY_REVISION, ids=lambda a: a.version)

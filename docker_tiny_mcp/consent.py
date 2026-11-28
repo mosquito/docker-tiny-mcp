@@ -16,7 +16,7 @@ from aiohttp_tiny_mcp.storage.sessions import DATA_KEY, Session
 
 CONSENT_KEY = "consent"
 
-DESTROYS = frozenset({"exec", "prune", "remove", "remove_image"})
+DESTROYS = frozenset({"exec", "overwrite_image", "prune", "remove", "remove_image"})
 
 LEVELS = ("never", "destructive", "changes")
 

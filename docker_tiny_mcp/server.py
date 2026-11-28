@@ -22,6 +22,13 @@ INSTRUCTIONS = (
     "file into one. `prune`, `remove` and `remove_image` reclaim space.\n\n"
     "Use `create_volume` to make a named volume with a description. "
     "Check `volumes` for its description and the containers that mount it.\n\n"
+    "To save a prepared container as a `localhost/` image, write `/AGENTS.md` "
+    "at its root, then use `stop`, then `commit`. Record its base image and what "
+    "you installed, its purpose, and how to reproduce it. Include the working "
+    "directory, commands, volume names and mount paths, and environment "
+    "variable names. Keep secrets out of the file and the container. To use a "
+    "saved image, find it in `images` and read `/AGENTS.md` from a container "
+    "created from that image.\n\n"
     "Reading never asks, and neither does a command that only reads, such as "
     "`ls` or `cat`. What cannot be undone -- `remove`, `remove_image`, "
     "`prune`, and a command that is not merely reading -- asks once, and the "
@@ -107,6 +114,7 @@ def build(
         )
 
     registry.tool(tools.stop, annotations=Hint.IDEMPOTENT, icons=[Icons.STOP])
+    registry.tool(tools.commit, annotations=Hint.DESTRUCTIVE, icons=[Icons.FLOPPY_DISK])
     registry.tool(tools.create_volume, annotations=Hint.IDEMPOTENT, icons=[Icons.HARD_DRIVE])
     registry.tool(tools.remove, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     registry.tool(tools.remove_image, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])

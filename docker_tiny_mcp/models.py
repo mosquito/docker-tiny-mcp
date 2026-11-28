@@ -194,6 +194,23 @@ class PullRequest(BaseModel):
     image: str = Field(description='Image to pull, such as "redis:7-alpine".')
 
 
+class CommitRequest(ContainerRef):
+    model_config = ConfigDict(extra="forbid")
+
+    image: str = Field(
+        pattern=r"^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$",
+        description='Repository and tag, such as "dev-env:v1". The server adds "localhost/".',
+    )
+    description: str = Field(min_length=1, description="What this image contains and is for.")
+    overwrite: bool = Field(False, description="Allow replacing an existing tag.")
+
+
+class Committed(BaseModel):
+    id: str
+    image: str
+    note: str
+
+
 class PruneRequest(BaseModel):
     what: Literal["containers", "images", "volumes", "networks"] = Field(
         description="Which kind of unused thing to remove."
@@ -277,6 +294,7 @@ class Image(BaseModel):
     tags: list[str]
     size_mb: float
     created: str = Field(description="When it was built, ISO-8601.")
+    description: str = ""
     used_by: list[str] = Field(
         default_factory=list,
         description="Containers holding it, running or not. Empty means safe to remove.",

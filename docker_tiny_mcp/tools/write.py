@@ -60,7 +60,8 @@ async def write(args: WriteRequest, client: Docker, ex: Exchange, policy: Policy
     ):
         raise Conflict(f"not written: {refusal(ex)}")
     content = args.content.encode("utf-8")
-    await write_file(found, args.path, content, int(args.mode, 8))
+    async with daemon.reserve(ex.registry.session_store, "container", found.id):
+        await write_file(found, args.path, content, int(args.mode, 8))
     state = await daemon.state_of(found)
     note = None
     if str(state.get("Status")) == "running":
