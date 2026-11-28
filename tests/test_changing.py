@@ -243,11 +243,10 @@ async def test_the_choice_is_offered_only_where_it_can_be_kept(url, fake):
 
 
 async def test_a_file_is_read_and_written_through_the_server(url, fake):
+    uri = "docker://containers/worker/files/%2Fapp%2Fsettings.ini"
     async with Client(url, MODERN, on_ask=agreeing()) as client:
         await client.initialize()
-        before = await client.call_tool(
-            "read", {"container": "worker", "path": "/app/settings.ini"}
-        )
+        before = await client.read_resource(uri)
         await client.call_tool(
             "write",
             {
@@ -256,10 +255,10 @@ async def test_a_file_is_read_and_written_through_the_server(url, fake):
                 "content": "[queue]\nname = jobs\n",
             },
         )
-        after = await client.call_tool("read", {"container": "worker", "path": "/app/settings.ini"})
+        after = await client.read_resource(uri)
 
-    assert "name = missing" in before.structured_content["text"]
-    assert "name = jobs" in after.structured_content["text"]
+    assert "name = missing" in before.contents[0].text
+    assert "name = jobs" in after.contents[0].text
 
 
 async def test_creating_a_container_is_one_call(url, fake):

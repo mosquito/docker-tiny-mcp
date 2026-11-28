@@ -15,7 +15,6 @@ from .logs import logs
 from .networks import networks
 from .prune import prune
 from .pull import pull
-from .read import read, read_unprivileged
 from .remove import remove
 from .remove_image import remove_image
 from .restart import restart, restart_unprivileged
@@ -43,8 +42,6 @@ __all__ = [
     "outcome",
     "prune",
     "pull",
-    "read",
-    "read_unprivileged",
     "remove",
     "remove_image",
     "restart",

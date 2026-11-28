@@ -14,9 +14,11 @@ from .tools.prune import prune_fixed_network
 
 INSTRUCTIONS = (
     "Inspect and control Docker. Start with `containers` to find what to act "
-    "on; `container`, `logs`, `read` and `stats` to understand one; `events` "
+    "on; `container`, `logs` and `stats` to understand one; `events` "
     "for what happened before now; and `info` to confirm the daemon is "
     "reachable and is the one you meant.\n\n"
+    "Read a file through `docker://containers/{name}/files/{path}`. Encode its "
+    "absolute path as a single URI segment, for example `%2Ftmp%2Fnote.txt`.\n\n"
     "To change something: `create` makes and starts a container, `start`, "
     "`stop` and `restart` do the obvious, `wait` holds until a container is "
     "running or healthy, `exec` runs a command inside one, and `write` puts a "
@@ -84,7 +86,6 @@ def build(
             annotations=Hint.OPEN_WORLD,
             icons=[Icons.PLUS],
         )
-        registry.tool(tools.read_unprivileged, name="read", annotations=READS, icons=[Icons.FILE])
         registry.tool(
             tools.start_unprivileged, name="start", annotations=Hint.IDEMPOTENT, icons=[Icons.PLAY]
         )
@@ -108,7 +109,6 @@ def build(
             )
         else:
             registry.tool(tools.create, annotations=Hint.OPEN_WORLD, icons=[Icons.PLUS])
-        registry.tool(tools.read, annotations=READS, icons=[Icons.FILE])
         registry.tool(tools.start, annotations=Hint.IDEMPOTENT, icons=[Icons.PLAY])
         registry.tool(tools.restart, icons=[Icons.ARROWS_ROTATE])
         registry.tool(tools.write, annotations=Hint.DESTRUCTIVE, icons=[Icons.PEN])
@@ -149,6 +149,16 @@ def build(
         templates.logs,
         name="container-logs",
         icons=[Icons.FILE_LINES],
+    )
+    registry.resource(
+        templates.FILE_URI,
+        templates.file_unprivileged if unprivileged else templates.file,
+        name="container-file",
+        description=(
+            "Read a complete file, including from a stopped container. "
+            "Percent-encode its absolute path."
+        ),
+        icons=[Icons.FILE],
     )
     registry.resource(
         "docker://images", resources.images, mime_type="application/json", icons=[Icons.LAYER_GROUP]

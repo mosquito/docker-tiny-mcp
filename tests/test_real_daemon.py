@@ -110,6 +110,7 @@ async def test_a_real_container_can_be_lived_with_end_to_end(real_daemon):
     await site.start()
     host, port = runner.addresses[0]
     name = "docker-tiny-mcp-selftest"
+    note_uri = f"docker://containers/{name}/files/%2Ftmp%2Fnote.txt"
     try:
         async with Client(f"http://{host}:{port}/mcp", MODERN, on_ask=agree) as client:
             await client.initialize()
@@ -137,8 +138,8 @@ async def test_a_real_container_can_be_lived_with_end_to_end(real_daemon):
             await client.call_tool(
                 "write", {"container": name, "path": "/tmp/note.txt", "content": "written\n"}
             )
-            read = await client.call_tool("read", {"container": name, "path": "/tmp/note.txt"})
-            assert read.structured_content["text"] == "written\n"
+            read = await client.read_resource(note_uri)
+            assert read.contents[0].text == "written\n"
 
             written = await client.call_tool("logs", {"container": name})
             assert any("ready" in line for line in written.structured_content["lines"])
@@ -156,8 +157,8 @@ async def test_a_real_container_can_be_lived_with_end_to_end(real_daemon):
             assert stopped.structured_content["state"] == "exited"
 
             # A file survives the container stopping, and is still readable.
-            after = await client.call_tool("read", {"container": name, "path": "/tmp/note.txt"})
-            assert after.structured_content["text"] == "written\n"
+            after = await client.read_resource(note_uri)
+            assert after.contents[0].text == "written\n"
 
             gone = await client.call_tool("remove", {"container": name})
             assert gone.content[0].text == f"removed {name}"
@@ -210,11 +211,10 @@ async def test_real_unprivileged_volume_survives_container_replacement(real_daem
                         {"container": container_name, "path": "/data/note", "content": "persisted"},
                     )
                     assert not written.is_error, written.content
-                read = await client.call_tool(
-                    "read", {"container": container_name, "path": "/data/note"}
+                read = await client.read_resource(
+                    f"docker://containers/{container_name}/files/%2Fdata%2Fnote"
                 )
-                assert not read.is_error, read.content
-                assert read.structured_content["text"] == "persisted"
+                assert read.contents[0].text == "persisted"
                 executed = await client.call_tool(
                     "exec", {"container": container_name, "command": ["cat", "/data/note"]}
                 )

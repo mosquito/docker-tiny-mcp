@@ -79,8 +79,8 @@ For example, call `create` with:
 {"image": "redis:7-alpine", "name": "cache", "volumes": ["cache-data:/data"]}
 ```
 
-Before `read`, `write`, `exec`, `start` or `restart`, the server inspects the
-target container. It rejects host mounts, extra capabilities or devices,
+Before reading a file resource or calling `write`, `exec`, `start` or `restart`,
+the server inspects the target container. It rejects host mounts, extra capabilities or devices,
 shared host namespaces, custom runtimes and relaxed security settings.
 New containers use `no-new-privileges` and the default bridge network unless
 the operator selects another local bridge network or `none`.
@@ -207,7 +207,6 @@ start a new one.
 | `containers` | List containers, filtered by name and by whether they run |
 | `container` | One container in full: health, exit code, restarts, mounts, Compose service |
 | `logs` | What it wrote, dated, with a cursor for reading only what is new |
-| `read` | One file out of it -- running or not, and with no shell in the image |
 | `images` | Images with sizes, and what still holds each one |
 | `networks`, `volumes` | What is attached, and what mounts what |
 | `events` | What the daemon did lately: started, died, removed |
@@ -222,6 +221,12 @@ start a new one.
 | `write` | Put a file into it, running or not |
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
 | `pull` | Download an image, reporting progress |
+
+Read complete files through `docker://containers/{name}/files/{path}`, including
+from stopped containers. Percent-encode the absolute path as one URI segment.
+For example, use `docker://containers/cache/files/%2Ftmp%2Fscreenshot.png` for
+`/tmp/screenshot.png`. PNG, JPEG, GIF and WebP get their MIME type from the
+file signature.
 
 By default, `create` runs Docker's init as PID 1 to reap orphaned processes.
 This helps when `sleep infinity` keeps the container running and `exec` starts
@@ -318,7 +323,7 @@ try:
         Registry("docker", "0.1.0", hub=MemoryHub(), session_store=MemorySessionStore()),
         client,
     )
-    assert {"containers", "logs", "read", "exec", "write", "create"} <= set(registry.tools)
+    assert {"containers", "logs", "exec", "write", "create"} <= set(registry.tools)
 finally:
     await client.close()
 ```

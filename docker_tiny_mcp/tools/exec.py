@@ -51,7 +51,7 @@ async def exec(args: ExecRequest, client: Docker, ex: Exchange, policy: Policy) 
     if str(state.get("Status")) != "running":
         raise Conflict(
             f"{args.container} is {state.get('Status')}, and a command needs it running. "
-            "Start it first, or use `read` to see a file without running anything."
+            "Start it first, or read the file through its Docker resource."
         )
 
     session = await found.exec(

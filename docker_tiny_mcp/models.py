@@ -38,6 +38,11 @@ class ContainerName(BaseModel):
     name: str
 
 
+class ContainerFile(ContainerName):
+    name: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
+    path: str = Field(description="Absolute path inside the container, percent-encoded in the URI.")
+
+
 class StopRequest(ContainerRef):
     seconds: int = Field(10, ge=0, le=600, description="How long to wait before killing it.")
 
@@ -76,25 +81,10 @@ class ExecRequest(ContainerRef):
     user: str | None = Field(None, description='Who to run it as, such as "postgres".')
 
 
-class ReadRequest(ContainerRef):
-    path: str = Field(description="Absolute path of the file inside the container.")
-
-
 class WriteRequest(ContainerRef):
     path: str = Field(description="Absolute path to write, inside the container.")
     content: str = Field(description="What the file is to hold. It replaces what is there.")
     mode: str = Field("644", description="Permission bits, as three or four octal digits.")
-
-
-class FileContent(BaseModel):
-    """File bytes read through the archive API, including from stopped containers."""
-
-    container: str
-    path: str
-    size_bytes: int
-    text: str
-    truncated: bool = Field(False, description="True where the file was too large to return.")
-    binary: bool = Field(False, description="True where this is not text. `text` is then empty.")
 
 
 class Written(BaseModel):
