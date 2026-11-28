@@ -10,6 +10,7 @@ CONFIG = """
 [DEFAULT]
 network = sandbox
 unprivileged = true
+max_shm_size = 512
 allowed_origin = ["https://docker.example.com"]
 
 [jwt]
@@ -50,6 +51,7 @@ def test_a_config_file_holds_every_setting(tmp_path):
     parser.parse_args([])
     assert parser.network == "sandbox"
     assert parser.unprivileged is True
+    assert parser.max_shm_size == 512
     assert parser.allowed_origin == frozenset({"https://docker.example.com"})
     assert str(parser.jwt.psk) == "a-pre-shared-key-of-at-least-32-bytes"
     assert parser.jwt.audience == "https://docker.example.com/mcp"
@@ -63,7 +65,15 @@ def test_the_generated_config_names_every_setting(tmp_path):
     assert stopped.value.code == 0
     written = path.read_text(encoding="utf-8")
     assert "[DEFAULT]" in written and "[jwt]" in written
-    for key in ("state", "network", "unprivileged", "allowed_origin", "psk", "audience"):
+    for key in (
+        "state",
+        "network",
+        "max_shm_size",
+        "unprivileged",
+        "allowed_origin",
+        "psk",
+        "audience",
+    ):
         assert f"# {key} = " in written
 
     # The generated file reloads, and every setting keeps its default.

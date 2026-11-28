@@ -22,6 +22,7 @@ from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore, Sqlit
 
 from .consent import LEVELS, Policy
 from .events import watch
+from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .server import build
 
 log = logging.getLogger("docker_tiny_mcp")
@@ -77,6 +78,10 @@ class Parser(argclass.Parser):
     network: str = argclass.Argument(
         default="",
         help="Fix the container network and disable network management tools.",
+    )
+    max_shm_size: int = argclass.Argument(
+        default=DEFAULT_CREATE_LIMITS.max_shm_size,
+        help="Maximum explicit /dev/shm size in MiB for the create tool.",
     )
     stdio: bool = argclass.Argument(
         default=False,
@@ -160,6 +165,7 @@ def authentication(parser: Parser) -> Authorization | None:
 
 def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker]:
     """Build the server from settings, independently of command-line parsing."""
+    create_limits = CreateLimits(max_shm_size=parser.max_shm_size)
     storage = SqliteStorage(parser.state)
     client = Docker(url=parser.docker_url) if parser.docker_url else Docker()
     catalogue = CacheHint(cache_ttl=60, scope="private")
@@ -186,6 +192,7 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker]:
             Policy(parser.confirm),
             unprivileged=parser.unprivileged,
             network=parser.network,
+            create_limits=create_limits,
         ),
         storage,
         client,

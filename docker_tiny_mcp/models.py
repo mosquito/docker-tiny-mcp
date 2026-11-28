@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Stream = Literal["stdout", "stderr"]
+MIB = 1024**2
 
 
 class Nothing(BaseModel):
@@ -35,6 +36,11 @@ class ContainerName(BaseModel):
     """Arguments supplied by docker://containers/{name} templates."""
 
     name: str
+
+
+class ContainerFile(ContainerName):
+    name: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
+    path: str = Field(description="Absolute path inside the container.")
 
 
 class StopRequest(ContainerRef):
@@ -75,25 +81,10 @@ class ExecRequest(ContainerRef):
     user: str | None = Field(None, description='Who to run it as, such as "postgres".')
 
 
-class ReadRequest(ContainerRef):
-    path: str = Field(description="Absolute path of the file inside the container.")
-
-
 class WriteRequest(ContainerRef):
     path: str = Field(description="Absolute path to write, inside the container.")
     content: str = Field(description="What the file is to hold. It replaces what is there.")
     mode: str = Field("644", description="Permission bits, as three or four octal digits.")
-
-
-class FileContent(BaseModel):
-    """File bytes read through the archive API, including from stopped containers."""
-
-    container: str
-    path: str
-    size_bytes: int
-    text: str
-    truncated: bool = Field(False, description="True where the file was too large to return.")
-    binary: bool = Field(False, description="True where this is not text. `text` is then empty.")
 
 
 class Written(BaseModel):
@@ -101,6 +92,13 @@ class Written(BaseModel):
     path: str
     size_bytes: int
     note: str | None = None
+
+
+class CreateLimits(BaseModel, frozen=True):
+    max_shm_size: int = Field(1024, ge=1, le=(2**63 - 1) // MIB, strict=True)
+
+
+DEFAULT_CREATE_LIMITS = CreateLimits()
 
 
 class CreateOptions(BaseModel):
@@ -125,6 +123,20 @@ class CreateOptions(BaseModel):
     )
     restart: Literal["no", "on-failure", "always", "unless-stopped"] = Field(
         "no", description="Whether the daemon starts it again after it stops."
+    )
+    init: bool = Field(
+        True,
+        description=(
+            "Run Docker's init as PID 1 to reap orphaned processes. Enable this when a "
+            "command such as sleep infinity will run daemons through exec. Set false "
+            "if the command must run as PID 1."
+        ),
+    )
+    shm_size: int | None = Field(
+        None,
+        gt=0,
+        strict=True,
+        description="Size of /dev/shm in MiB. Omit to use the Docker default.",
     )
     workdir: str | None = Field(None, description="Directory its command starts in.")
     user: str | None = Field(None, description="Who its command runs as.")
@@ -275,6 +287,8 @@ class ContainerDetail(BaseModel):
     command: str = Field(description="What it runs, quoted as a shell would.")
     restart_count: int
     restart_policy: str = Field("no", description="What the daemon does after it stops.")
+    init: bool | None = Field(None, description="Use Docker init. Null means the daemon default.")
+    shm_size: float | None = Field(None, description="Size of /dev/shm in MiB.")
     health: str | None = Field(None, description="healthy, unhealthy, starting, or absent.")
     exit_code: int | None = Field(None, description="Set once it has stopped.")
     error: str | None = None

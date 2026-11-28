@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import json
+from base64 import b64decode
+from urllib.parse import quote
+
 import pytest
 from aiodocker.exceptions import DockerError
-from aiohttp_tiny_mcp import Client, ClientError, Registry
+from aiohttp_tiny_mcp import BlobResourceContents, Client, ClientError, Registry
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from fake_docker import CACHE, WORKER
 
 from docker_tiny_mcp.__main__ import Parser, assemble
 from docker_tiny_mcp.consent import Policy
+from docker_tiny_mcp.models import MIB, CreateLimits
+from docker_tiny_mcp.resources.templates import FILE_URI
 from docker_tiny_mcp.server import build
 
 EVERY_REVISION = AdapterSet.default().adapters
@@ -42,6 +48,50 @@ async def test_restricted_schema_and_unknown_arguments(url, fake, adapter):
     assert not fake.created
     assert not fake.pulled
     assert not fake.created_volumes
+
+
+@pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
+async def test_create_sets_docker_init_and_container_reports_it(url, fake):
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for options in ({"init": True}, {"init": False}, {}):
+            made = await client.call_tool("create", {"image": "redis:7", "start": False, **options})
+            assert not made.is_error
+            identity = made.structured_content["id"]
+            detail = await client.read_resource(f"docker://containers/{identity}")
+            assert json.loads(detail.contents[0].text)["init"] is options.get("init", True)
+            host = fake.created[-1]["config"]["HostConfig"]
+            assert host["Init"] is options.get("init", True)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"create_limits": CreateLimits(max_shm_size=128)},
+        {"unprivileged": True, "create_limits": CreateLimits(max_shm_size=128)},
+    ],
+    indirect=True,
+)
+async def test_create_applies_shared_memory_size_within_the_server_limit(url, fake):
+    args = {"image": "redis:7", "start": False}
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for value in (129, 0, -1, True):
+            denied = await client.call_tool("create", {**args, "shm_size": value})
+            assert denied.is_error
+            if value == 129:
+                assert "128 MiB" in denied.content[0].text
+        assert not fake.created
+
+        for options, size in (({"shm_size": 128}, 128), ({}, 64)):
+            made = await client.call_tool("create", {**args, **options})
+            assert not made.is_error
+            identity = made.structured_content["id"]
+            detail = await client.read_resource(f"docker://containers/{identity}")
+            assert json.loads(detail.contents[0].text)["shm_size"] == size
+    configured, default = [item["config"]["HostConfig"] for item in fake.created]
+    assert configured["ShmSize"] == 128 * MIB
+    assert "ShmSize" not in default
 
 
 @pytest.mark.parametrize(
@@ -88,8 +138,8 @@ async def test_named_volume_survives_container_replacement(url, fake):
             "create", {"image": "redis:7", "name": "second", "volumes": ["persistent:/data:ro"]}
         )
         assert not second.is_error
-        read = await client.call_tool("read", {"container": "second", "path": "/data/note.txt"})
-        assert read.structured_content["text"] == "persistent data"
+        read = await client.read_resource("docker://containers/second/files/data/note.txt")
+        assert read.contents[0].text == "persistent data"
     assert fake.created_volumes == [{"Name": "persistent", "Driver": "local"}]
     assert any(volume["Name"] == "persistent" for volume in fake.volumes)
     host = fake.created[-1]["config"]["HostConfig"]
@@ -180,8 +230,8 @@ async def test_commit_saves_a_prepared_container_as_a_local_image(url, fake):
             ("/AGENTS.md", "Build with make."),
             ("/etc/redis.conf", "maxmemory 256mb\n"),
         ]:
-            read = await client.call_tool("read", {"container": "reuse", "path": path})
-            assert read.structured_content["text"] == text
+            read = await client.read_resource(f"docker://containers/reuse/files{quote(path)}")
+            assert read.contents[0].text == text
 
         conflict = await client.call_tool("commit", {**args, "description": "Revision two"})
         assert conflict.is_error
@@ -325,7 +375,6 @@ async def test_existing_unsafe_container_cannot_execute(url, fake, configuration
 @pytest.mark.parametrize(
     "tool,arguments",
     [
-        ("read", {"path": "/etc/redis.conf"}),
         ("write", {"path": "/etc/redis.conf", "content": "overwrite"}),
         ("exec", {"command": ["ls"]}),
         ("start", {}),
@@ -349,8 +398,9 @@ async def test_host_access_is_blocked_before_container_action(url, fake, tool, a
 async def test_safe_existing_container_allows_file_access_and_commands(url, fake):
     async with Client(url, MODERN) as client:
         await client.initialize()
+        read = await client.read_resource("docker://containers/cache/files/etc/redis.conf")
+        assert read.contents[0].text == "maxmemory 256mb\n"
         for tool, arguments in (
-            ("read", {"path": "/etc/redis.conf"}),
             ("write", {"path": "/tmp/note", "content": "safe"}),
             ("exec", {"command": ["ls"]}),
             ("start", {}),
@@ -362,6 +412,76 @@ async def test_safe_existing_container_allows_file_access_and_commands(url, fake
     assert fake.written
     assert fake.started
     assert fake.restarted
+
+
+async def test_unprivileged_file_resource_checks_container_access(url, fake):
+    fake.inspect_overrides[CACHE]["HostConfig"] = {"Privileged": True}
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        with pytest.raises(ClientError, match="unprivileged mode"):
+            await client.read_resource("docker://containers/cache/files/etc/redis.conf")
+    assert not fake.archive_reads
+
+
+@pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
+async def test_file_resource_returns_images_by_signature(url, fake):
+    files = {
+        "image/png": b"\x89PNG\r\n\x1a\n" + bytes(300_000),
+        "image/jpeg": b"\xff\xd8\xff" + b"pixels",
+        "image/gif": b"GIF89a" + b"pixels",
+        "image/webp": b"RIFF\x08\x00\x00\x00WEBPVP8 ",
+    }
+    fake.inspect_overrides[WORKER] = {"Mounts": [], "HostConfig": {"NetworkMode": "bridge"}}
+    fake.files[WORKER].update({f"/{kind}": data for kind, data in files.items()})
+    fake.files[WORKER]["/not-image.png"] = b"still plain text"
+
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        templates = {entry.uri_template for entry in await client.list_resource_templates()}
+        assert FILE_URI in templates
+        for kind, data in files.items():
+            uri = f"docker://containers/worker/files/{kind}"
+            result = await client.read_resource(uri)
+            block = result.contents[0]
+            assert isinstance(block, BlobResourceContents)
+            assert block.uri == uri
+            assert block.mime_type == kind
+            assert b64decode(block.blob) == data
+
+        text = await client.read_resource("docker://containers/worker/files/not-image.png")
+        assert text.contents[0].text == "still plain text"
+
+
+@pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
+async def test_file_resource_returns_complete_binary_data(url, fake):
+    files = {
+        "/tmp/raw%20 #": (b"\0\x01\x02", "application/octet-stream"),
+        "/large": (b" " * 300_000 + b"\xff", "application/octet-stream"),
+        "/pdf": (b"%PDF-1.7\n", "application/pdf"),
+        "/zip": (b"PK\x03\x04\0", "application/zip"),
+        "/gzip": (b"\x1f\x8b\x08", "application/gzip"),
+    }
+    fake.inspect_overrides[WORKER] = {"Mounts": [], "HostConfig": {"NetworkMode": "bridge"}}
+    fake.files[WORKER].update({path: data for path, (data, _) in files.items()})
+    fake.files[WORKER]["/long-text"] = b"hello\n" * 60_000
+
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for path, (data, mime_type) in files.items():
+            uri = f"docker://containers/worker/files{quote(path)}"
+            result = await client.read_resource(uri)
+            blob = result.contents[0]
+            assert isinstance(blob, BlobResourceContents)
+            assert (blob.uri, blob.mime_type, b64decode(blob.blob)) == (uri, mime_type, data)
+        text = await client.read_resource("docker://containers/worker/files/long-text")
+        assert text.contents[0].text == "hello\n" * 60_000
+
+    async with Client(url + "?resources=tool", MODERN) as client:
+        await client.initialize()
+        uri = f"docker://containers/worker/files{quote('/tmp/raw%20 #')}"
+        result = await client.call_tool("mcp_resources_read", {"uri": uri})
+        blob = json.loads(result.content[0].text)["contents"][0]
+        assert blob["uri"] == uri and b64decode(blob["blob"]) == files["/tmp/raw%20 #"][0]
 
 
 @pytest.mark.parametrize(

@@ -79,8 +79,8 @@ For example, call `create` with:
 {"image": "redis:7-alpine", "name": "cache", "volumes": ["cache-data:/data"]}
 ```
 
-Before `read`, `write`, `exec`, `start` or `restart`, the server inspects the
-target container. It rejects host mounts, extra capabilities or devices,
+Before reading a file resource or calling `write`, `exec`, `start` or `restart`,
+the server inspects the target container. It rejects host mounts, extra capabilities or devices,
 shared host namespaces, custom runtimes and relaxed security settings.
 New containers use `no-new-privileges` and the default bridge network unless
 the operator selects another local bridge network or `none`.
@@ -205,14 +205,11 @@ start a new one.
 | Tool | Does |
 | --- | --- |
 | `containers` | List containers, filtered by name and by whether they run |
-| `container` | One container in full: health, exit code, restarts, mounts, Compose service |
 | `logs` | What it wrote, dated, with a cursor for reading only what is new |
-| `read` | One file out of it -- running or not, and with no shell in the image |
 | `images` | Images with sizes, and what still holds each one |
 | `networks`, `volumes` | What is attached, and what mounts what |
 | `events` | What the daemon did lately: started, died, removed |
 | `stats` | Processor, memory, network and disk, as rates |
-| `info` | Which daemon this is, its version, and how much it holds |
 | `create` | Make one and start it -- `docker run`, with the flags named |
 | `create_volume` | Create a local named volume with a description shown by `volumes` |
 | `commit` | Save a stopped container as a `localhost/` image with a description |
@@ -222,6 +219,24 @@ start a new one.
 | `write` | Put a file into it, running or not |
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
 | `pull` | Download an image, reporting progress |
+
+Read complete files through `docker://containers/{name}/files{+path}`, including
+from stopped containers. Append the absolute path with its slashes. For example,
+use `docker://containers/cache/files/tmp/screenshot.png` for `/tmp/screenshot.png`.
+Percent-encode literal URI delimiters such as `#` and `?` in filenames. The
+resource uses the file signature for PNG, JPEG, GIF, WebP, PDF, ZIP and gzip.
+Other binary files use `application/octet-stream`.
+
+By default, `create` runs Docker's init as PID 1 to reap orphaned processes.
+This helps when `sleep infinity` keeps the container running and `exec` starts
+background services. Set `init=false` if the container command must run as
+PID 1. The `docker://containers/{name}` resource reports the configured value.
+
+Set `shm_size` on `create` to size `/dev/shm` in MiB. Docker normally uses
+64 MiB when the field is omitted. The server limits explicit sizes to 1024 MiB
+by default. Set `--max-shm-size`, `DOCKER_TINY_MCP_MAX_SHM_SIZE`, or
+`max_shm_size` in the config file to change that limit. The container details
+resource reports the size in MiB.
 
 To reuse a prepared container, write `/AGENTS.md` at its root, stop the
 container and call `commit` with an image name such as `dev-env:v1` and a
@@ -239,8 +254,8 @@ Resources: `docker://info`, `docker://containers`,
 `docker://images`.
 
 On MCP `2026-07-28`, clients may privately cache catalogue listings for 60
-seconds and `docker://containers/{name}` for 5 seconds. To get current state
-immediately, call the `container` tool. Log reads have a cache lifetime of zero.
+seconds and `docker://containers/{name}` for 5 seconds. File and log reads
+have a cache lifetime of zero.
 
 Prompts: `diagnose` for a container that misbehaves, `reclaim` for finding
 space. Container and image names are suggested while either is filled in.
@@ -307,7 +322,7 @@ try:
         Registry("docker", "0.1.0", hub=MemoryHub(), session_store=MemorySessionStore()),
         client,
     )
-    assert {"containers", "logs", "read", "exec", "write", "create"} <= set(registry.tools)
+    assert {"containers", "logs", "exec", "write", "create"} <= set(registry.tools)
 finally:
     await client.close()
 ```

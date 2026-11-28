@@ -25,15 +25,12 @@ async def test_the_server_says_what_it_offers(url):
     assert "Docker" in result["instructions"]
     assert tools == {
         "containers",
-        "container",
         "logs",
-        "read",
         "images",
         "networks",
         "volumes",
         "events",
         "stats",
-        "info",
         "create",
         "create_volume",
         "commit",
@@ -120,7 +117,6 @@ async def test_anything_destructive_says_so(url):
     assert tools["exec"].annotations["destructiveHint"] is True
     assert tools["write"].annotations["destructiveHint"] is True
     assert tools["containers"].annotations["readOnlyHint"] is True
-    assert tools["read"].annotations["readOnlyHint"] is True
 
 
 async def test_listing_containers_shows_the_running_ones(url):
@@ -155,30 +151,30 @@ async def test_containers_can_be_filtered_by_name(url):
 async def test_a_container_is_found_by_name_or_by_id_prefix(url):
     async with Client(url, MODERN) as client:
         await client.initialize()
-        by_name = await client.call_tool("container", {"container": "cache"})
-        by_prefix = await client.call_tool("container", {"container": "111111"})
+        by_name = await client.read_resource("docker://containers/cache")
+        by_prefix = await client.read_resource("docker://containers/111111")
 
-    assert by_name.structured_content["id"] == by_prefix.structured_content["id"]
+    assert (
+        json.loads(by_name.contents[0].text)["id"] == json.loads(by_prefix.contents[0].text)["id"]
+    )
 
 
 async def test_environment_values_are_never_reported(url):
     """Environment values may contain secrets; expose names only."""
     async with Client(url, MODERN) as client:
         await client.initialize()
-        result = await client.call_tool("container", {"container": "cache"})
+        result = await client.read_resource("docker://containers/cache")
 
-    environment = result.structured_content["environment"]
+    environment = json.loads(result.contents[0].text)["environment"]
     assert environment == ["PATH", "REDIS_PASSWORD"]
-    assert "hunter2" not in str(result.structured_content)
+    assert "hunter2" not in result.contents[0].text
 
 
 async def test_an_unknown_container_is_said_plainly(url):
     async with Client(url, MODERN) as client:
         await client.initialize()
-        result = await client.call_tool("container", {"container": "nothing-like-this"})
-
-    assert result.is_error is True
-    assert "no container matches" in result.content[0].text
+        with pytest.raises(ClientError, match="no container matches"):
+            await client.read_resource("docker://containers/nothing-like-this")
 
 
 async def test_logs_read_the_end_not_the_beginning(url):
@@ -212,13 +208,29 @@ async def test_images_can_be_filtered(url):
 async def test_info_reports_the_daemon(url):
     async with Client(url, MODERN) as client:
         await client.initialize()
-        result = await client.call_tool("info", {})
+        result = await client.read_resource("docker://info")
 
-    reported = result.structured_content
+    reported = json.loads(result.contents[0].text)
     assert reported["version"] == "27.1.0"
     assert reported["containers_running"] == 1
     assert reported["containers_total"] == 2
     assert reported["images"] == 2
+
+
+async def test_resource_tools_still_offer_daemon_and_container_details(url):
+    async with Client(url + "?resources=tool", MODERN) as client:
+        await client.initialize()
+        listed = await client.call_tool("mcp_resources_list", {"query": "docker://"})
+        catalogue = json.loads(listed.content[0].text)["items"]
+        addresses = {item.get("uri") or item.get("uriTemplate") for item in catalogue}
+        assert {"docker://info", "docker://containers/{name}"} <= addresses
+        for uri, key, value in (
+            ("docker://info", "version", "27.1.0"),
+            ("docker://containers/cache", "health", "healthy"),
+        ):
+            result = await client.call_tool("mcp_resources_read", {"uri": uri})
+            contents = json.loads(result.content[0].text)["contents"]
+            assert json.loads(contents[0]["text"])[key] == value
 
 
 async def test_resources_read_the_same_things(url):

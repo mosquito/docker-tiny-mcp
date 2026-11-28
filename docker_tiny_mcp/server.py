@@ -7,15 +7,17 @@ from aiohttp_tiny_mcp import Hint, Icons, Registry
 
 from . import prompts, resources, tools
 from .consent import Policy
+from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .resources import templates
 from .tools.create import fixed_network_create, unprivileged_create
 from .tools.prune import prune_fixed_network
 
 INSTRUCTIONS = (
-    "Inspect and control Docker. Start with `containers` to find what to act "
-    "on; `container`, `logs`, `read` and `stats` to understand one; `events` "
-    "for what happened before now; and `info` to confirm the daemon is "
-    "reachable and is the one you meant.\n\n"
+    "Inspect and control Docker. Start with `containers` to find a target. "
+    "Read `docker://containers/{name}` for details, and use `logs`, `stats` "
+    "and `events` to investigate. Read `docker://info` to identify the daemon.\n\n"
+    "Append an absolute path to `docker://containers/{name}/files` to read a file, "
+    "for example `docker://containers/cache/files/tmp/note.txt`.\n\n"
     "To change something: `create` makes and starts a container, `start`, "
     "`stop` and `restart` do the obvious, `wait` holds until a container is "
     "running or healthy, `exec` runs a command inside one, and `write` puts a "
@@ -47,11 +49,13 @@ def build(
     *,
     unprivileged: bool = False,
     network: str | None = None,
+    create_limits: CreateLimits = DEFAULT_CREATE_LIMITS,
 ) -> Registry:
-    """Register handlers and inject the Docker client and deployment confirmation policy."""
+    """Register handlers and provide the Docker client and deployment settings."""
     registry.instructions = INSTRUCTIONS
     registry.provide_instance(client)
     registry.provide_instance(policy or Policy())
+    registry.provide_instance(create_limits)
     if unprivileged:
         registry.instructions += (
             "\n\nUnprivileged mode: host mounts and privileged containers are forbidden. "
@@ -63,12 +67,10 @@ def build(
         )
 
     registry.tool(tools.containers, annotations=READS, icons=[Icons.BOX])
-    registry.tool(tools.container, annotations=READS, icons=[Icons.BOX])
     registry.tool(tools.images, annotations=READS, icons=[Icons.LAYER_GROUP])
     if not network:
         registry.tool(tools.networks, annotations=READS, icons=[Icons.NETWORK_WIRED])
     registry.tool(tools.volumes, annotations=READS, icons=[Icons.HARD_DRIVE])
-    registry.tool(tools.info, annotations=READS, icons=[Icons.CIRCLE_INFO])
     registry.tool(tools.logs, annotations=WATCHES, icons=[Icons.FILE_LINES])
     registry.tool(tools.stats, annotations=WATCHES, icons=[Icons.CHART_LINE])
     registry.tool(tools.events, annotations=WATCHES, icons=[Icons.CLOCK_ROTATE_LEFT])
@@ -81,7 +83,6 @@ def build(
             annotations=Hint.OPEN_WORLD,
             icons=[Icons.PLUS],
         )
-        registry.tool(tools.read_unprivileged, name="read", annotations=READS, icons=[Icons.FILE])
         registry.tool(
             tools.start_unprivileged, name="start", annotations=Hint.IDEMPOTENT, icons=[Icons.PLAY]
         )
@@ -105,7 +106,6 @@ def build(
             )
         else:
             registry.tool(tools.create, annotations=Hint.OPEN_WORLD, icons=[Icons.PLUS])
-        registry.tool(tools.read, annotations=READS, icons=[Icons.FILE])
         registry.tool(tools.start, annotations=Hint.IDEMPOTENT, icons=[Icons.PLAY])
         registry.tool(tools.restart, icons=[Icons.ARROWS_ROTATE])
         registry.tool(tools.write, annotations=Hint.DESTRUCTIVE, icons=[Icons.PEN])
@@ -146,6 +146,16 @@ def build(
         templates.logs,
         name="container-logs",
         icons=[Icons.FILE_LINES],
+    )
+    registry.resource(
+        templates.FILE_URI,
+        templates.file_unprivileged if unprivileged else templates.file,
+        name="container-file",
+        description=(
+            "Read a complete file, including from a stopped container. "
+            "Append the absolute path as it appears inside the container."
+        ),
+        icons=[Icons.FILE],
     )
     registry.resource(
         "docker://images", resources.images, mime_type="application/json", icons=[Icons.LAYER_GROUP]
