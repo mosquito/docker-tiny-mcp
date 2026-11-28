@@ -18,7 +18,7 @@ async def diagnose(args: ContainerRef) -> str:
         "count. Read `logs` for what it wrote before it stopped, and `events` "
         "for whether this has happened before and how often. Where it is a "
         "resource problem, `stats` says so; where it is a configuration "
-        "problem, read the file resource `docker://containers/{name}/files/{path}`. Check "
+        "problem, read the file resource `docker://containers/{name}/files{+path}`. Check "
         "whether the exit code and the last lines agree about the cause.\n\n"
         "Report the cause, the evidence for it, and the smallest change that "
         "would fix it. Say so plainly if the evidence does not settle it."

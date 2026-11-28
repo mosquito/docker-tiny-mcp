@@ -166,15 +166,15 @@ wheels = [
 
 [[package]]
 name = "aiohttp-tiny-mcp"
-version = "0.9.0"
+version = "0.9.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/50/3e/ce419afce25c540f53eb35e4321127d52e656912bb92633f60c21c1b634d/aiohttp_tiny_mcp-0.9.0.tar.gz", hash = "sha256:070cc71e3c4baf93949fbbcc9c83368ec8bbf37a08aa01bfe75b7ba732b459c4", size = 215648, upload-time = "2026-11-28T00:05:58.076Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6f/46/5a389463a0f476862c72afd250fd52b1c3647d20645229366c880d02a7ca/aiohttp_tiny_mcp-0.9.1.tar.gz", hash = "sha256:786bd4990b1b1c4eafb13579d87045a08248f756a0d694d9020ff74469d643af", size = 215770, upload-time = "2026-11-28T09:59:09.637Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dd/75/83ce1dfbed278eb22a2fc556d7a2d13f58f30409ff1676ec9657e50ef951/aiohttp_tiny_mcp-0.9.0-py3-none-any.whl", hash = "sha256:1ca619f4837d1a4705616f7b183071d0e8d545d6687aec366f5c4809584188fd", size = 278363, upload-time = "2026-11-28T00:05:56.627Z" },
+    { url = "https://files.pythonhosted.org/packages/1c/c3/c8d9c3cebd8f7cf934f063a54bb611bfca48294132ec01fb69c1614937d9/aiohttp_tiny_mcp-0.9.1-py3-none-any.whl", hash = "sha256:609b8f381b1bae12564d44b8aac97139454a2fd4a1bfe6a8f83cb0454c706d2e", size = 278604, upload-time = "2026-11-28T09:59:08.282Z" },
 ]
 
 [package.optional-dependencies]
@@ -597,7 +597,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiodocker", specifier = ">=0.24" },
-    { name = "aiohttp-tiny-mcp", extras = ["sqlite", "jwt"], specifier = ">=0.9.0" },
+    { name = "aiohttp-tiny-mcp", extras = ["sqlite", "jwt"], specifier = ">=0.9.1" },
     { name = "argclass", specifier = ">=1.0" },
 ]
 

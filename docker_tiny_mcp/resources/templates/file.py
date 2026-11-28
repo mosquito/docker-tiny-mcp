@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from base64 import b64encode
-from urllib.parse import unquote
+from urllib.parse import quote
 
 from aiodocker import Docker
 from aiodocker.containers import DockerContainer
@@ -14,7 +14,7 @@ from docker_tiny_mcp.errors import Conflict, clear
 from docker_tiny_mcp.models import ContainerFile
 from docker_tiny_mcp.safety import checked_container
 
-FILE_URI = "docker://containers/{name}/files/{path}"
+FILE_URI = "docker://containers/{name}/files{+path}"
 
 FILE_SIGNATURES = (
     (b"\x89PNG\r\n\x1a\n", "image/png"),
@@ -31,7 +31,7 @@ FILE_SIGNATURES = (
 async def file_contents(
     args: ContainerFile, container: DockerContainer
 ) -> str | bytes | BlobResourceContents:
-    path = unquote(args.path, errors="strict")
+    path = args.path
     if not path.startswith("/") or "\0" in path:
         raise Conflict("Use an absolute file path inside the container.")
 
@@ -51,7 +51,7 @@ async def file_contents(
         mime_type = "image/webp"
     if mime_type is not None:
         return BlobResourceContents(
-            uri=FILE_URI.format(name=args.name, path=args.path),
+            uri=f"docker://containers/{args.name}/files{quote(path)}",
             blob=b64encode(content).decode("ascii"),
             mime_type=mime_type,
         )

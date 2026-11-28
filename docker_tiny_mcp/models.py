@@ -40,7 +40,7 @@ class ContainerName(BaseModel):
 
 class ContainerFile(ContainerName):
     name: str = Field(pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
-    path: str = Field(description="Absolute path inside the container, percent-encoded in the URI.")
+    path: str = Field(description="Absolute path inside the container.")
 
 
 class StopRequest(ContainerRef):

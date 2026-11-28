@@ -16,8 +16,8 @@ INSTRUCTIONS = (
     "Inspect and control Docker. Start with `containers` to find a target. "
     "Read `docker://containers/{name}` for details, and use `logs`, `stats` "
     "and `events` to investigate. Read `docker://info` to identify the daemon.\n\n"
-    "Read a file through `docker://containers/{name}/files/{path}`. Encode its "
-    "absolute path as a single URI segment, for example `%2Ftmp%2Fnote.txt`.\n\n"
+    "Append an absolute path to `docker://containers/{name}/files` to read a file, "
+    "for example `docker://containers/cache/files/tmp/note.txt`.\n\n"
     "To change something: `create` makes and starts a container, `start`, "
     "`stop` and `restart` do the obvious, `wait` holds until a container is "
     "running or healthy, `exec` runs a command inside one, and `write` puts a "
@@ -153,7 +153,7 @@ def build(
         name="container-file",
         description=(
             "Read a complete file, including from a stopped container. "
-            "Percent-encode its absolute path."
+            "Append the absolute path as it appears inside the container."
         ),
         icons=[Icons.FILE],
     )

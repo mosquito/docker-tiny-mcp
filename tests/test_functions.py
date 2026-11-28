@@ -403,19 +403,19 @@ async def test_a_command_is_given_its_directory_and_its_user(client, fake):
 
 
 async def test_a_file_is_read_out_of_a_container(client):
-    found = await file(ContainerFile(name="cache", path="%2Fetc%2Fredis.conf"), client)
+    found = await file(ContainerFile(name="cache", path="/etc/redis.conf"), client)
     assert found == "maxmemory 256mb\n"
 
 
 async def test_a_file_is_read_out_of_a_stopped_container(client):
     """The archive API works on stopped containers, unlike exec."""
-    found = await file(ContainerFile(name="worker", path="%2Fapp%2Fsettings.ini"), client)
+    found = await file(ContainerFile(name="worker", path="/app/settings.ini"), client)
     assert isinstance(found, str) and "name = missing" in found
 
 
 async def test_a_file_that_is_not_there_is_said_plainly(client):
     with pytest.raises(NotFound, match="/nowhere was not found"):
-        await file(ContainerFile(name="cache", path="%2Fnowhere"), client)
+        await file(ContainerFile(name="cache", path="/nowhere"), client)
 
 
 async def test_a_directory_is_refused_rather_than_guessed_at(client, fake):
@@ -425,7 +425,7 @@ async def test_a_directory_is_refused_rather_than_guessed_at(client, fake):
     one."""
     fake.files["1111111111112222222222"]["/etc/hosts"] = b"127.0.0.1 localhost\n"
     with pytest.raises(Conflict, match="/etc is a directory"):
-        await file(ContainerFile(name="cache", path="%2Fetc"), client)
+        await file(ContainerFile(name="cache", path="/etc"), client)
 
 
 async def test_a_full_container_id_never_reaches_the_caller():

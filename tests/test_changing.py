@@ -243,7 +243,7 @@ async def test_the_choice_is_offered_only_where_it_can_be_kept(url, fake):
 
 
 async def test_a_file_is_read_and_written_through_the_server(url, fake):
-    uri = "docker://containers/worker/files/%2Fapp%2Fsettings.ini"
+    uri = "docker://containers/worker/files/app/settings.ini"
     async with Client(url, MODERN, on_ask=agreeing()) as client:
         await client.initialize()
         before = await client.read_resource(uri)

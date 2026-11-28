@@ -111,7 +111,7 @@ async def test_a_real_container_can_be_lived_with_end_to_end(real_daemon):
     await site.start()
     host, port = runner.addresses[0]
     name = "docker-tiny-mcp-selftest"
-    note_uri = f"docker://containers/{name}/files/%2Ftmp%2Fnote.txt"
+    note_uri = f"docker://containers/{name}/files/tmp/note.txt"
     try:
         async with Client(f"http://{host}:{port}/mcp", MODERN, on_ask=agree) as client:
             await client.initialize()
@@ -213,7 +213,7 @@ async def test_real_unprivileged_volume_survives_container_replacement(real_daem
                     )
                     assert not written.is_error, written.content
                 read = await client.read_resource(
-                    f"docker://containers/{container_name}/files/%2Fdata%2Fnote"
+                    f"docker://containers/{container_name}/files/data/note"
                 )
                 assert read.contents[0].text == "persisted"
                 executed = await client.call_tool(
