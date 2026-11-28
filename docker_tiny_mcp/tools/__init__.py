@@ -17,6 +17,7 @@ from .prune import prune
 from .pull import pull
 from .remove import remove
 from .remove_image import remove_image
+from .remove_volume import remove_volume
 from .restart import restart, restart_unprivileged
 from .results import outcome, settled
 from .start import start, start_unprivileged
@@ -44,6 +45,7 @@ __all__ = [
     "pull",
     "remove",
     "remove_image",
+    "remove_volume",
     "restart",
     "restart_unprivileged",
     "settled",

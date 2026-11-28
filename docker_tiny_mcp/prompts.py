@@ -18,7 +18,7 @@ async def diagnose(args: ContainerRef) -> str:
         "count. Read `logs` for what it wrote before it stopped, and `events` "
         "for whether this has happened before and how often. Where it is a "
         "resource problem, `stats` says so; where it is a configuration "
-        "problem, read the file resource `docker://containers/{name}/files{+path}`. Check "
+        "problem, use `read` to check the configuration file. Check "
         "whether the exit code and the last lines agree about the cause.\n\n"
         "Report the cause, the evidence for it, and the smallest change that "
         "would fix it. Say so plainly if the evidence does not settle it."
@@ -36,9 +36,8 @@ async def reclaim(args: Nothing) -> str:
         "proposing it, because it may be a database whose container is "
         "gone.\n\n"
         "Propose what to remove and why, largest first, and name the tool for "
-        "each: `prune` for a whole kind at once, `remove_image` for one. Do "
-        "not remove anything: say what you would remove and let the person "
-        "decide."
+        "each: `prune` for a whole kind at once, `remove_image` for one image, "
+        "or `remove_volume` for one volume. Do not remove anything. Wait for the person to decide."
     )
 
 

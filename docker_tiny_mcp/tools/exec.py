@@ -29,15 +29,20 @@ async def exec(args: ExecRequest, client: Docker, ex: Exchange, policy: Policy) 
     This is `docker exec`, not `docker run`: it needs a container that is
     already running. Use `create` to start a new one.
 
-    A command that only reads -- `ls`, `cat`, `ps`, `df` and their like -- is
-    run without asking at all. Anything else may ask first, because a command
+    By default, read-only commands such as `ls`, `cat`, `ps` and `df` run
+    without confirmation. Other commands may ask first, because a command
     can do whatever the container can. It is given `seconds` to finish, and is
     reported as timed out after that.
     """
     found = await daemon.find(client, args.container)
     printable = " ".join(args.command)
-    if not only_reads(args.command) and not await confirm(
-        ex, policy, "exec", args.container, f"Run `{printable}` inside {args.container}?"
+    if not await confirm(
+        ex,
+        policy,
+        "exec",
+        args.container,
+        f"Run `{printable}` inside {args.container}?",
+        eligible=not only_reads(args.command),
     ):
         return Executed(
             container=args.container,

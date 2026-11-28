@@ -145,6 +145,30 @@ async def test_a_refusal_removes_nothing(url, fake, reply, expected):
     assert fake.removed == []
 
 
+async def test_remove_volume_asks_and_preserves_volumes_in_use(url, fake):
+    async def deny(request):
+        return elicit_decline()
+
+    async with Client(url, MODERN, on_ask=deny) as client:
+        await client.initialize()
+        declined = await client.call_tool("remove_volume", {"name": "orphan-data"})
+    assert declined.content[0].text == "not removed: decline"
+    assert {volume["Name"] for volume in fake.volumes} == {"cache-data", "orphan-data"}
+
+    asked: list[str] = []
+    async with Client(url, MODERN, on_ask=agreeing(asked)) as client:
+        await client.initialize()
+        in_use = await client.call_tool("remove_volume", {"name": "cache-data"})
+        removed = await client.call_tool("remove_volume", {"name": "orphan-data"})
+        missing = await client.call_tool("remove_volume", {"name": "orphan-data"})
+
+    assert in_use.is_error and "volume is in use" in in_use.content[0].text
+    assert not removed.is_error and removed.content[0].text == "removed orphan-data"
+    assert missing.is_error and "was not found" in missing.content[0].text
+    assert "orphan-data" in asked[1]
+    assert {volume["Name"] for volume in fake.volumes} == {"cache-data"}
+
+
 async def test_saying_no_inside_an_accepted_form_removes_nothing(url, fake):
     """An accepted form with confirmed=false is still a refusal."""
 

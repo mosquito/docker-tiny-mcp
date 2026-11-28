@@ -8,16 +8,24 @@ changes. Grants use shared session storage.
 from __future__ import annotations
 
 import hashlib
-from typing import Any
+from collections.abc import Awaitable, Callable, Mapping
+from enum import Enum
+from functools import wraps
+from inspect import Parameter, signature
+from typing import Any, get_type_hints
 
 from aiohttp_tiny_mcp import Exchange, elicit
 from aiohttp_tiny_mcp.storage.namespaces import scoped
 from aiohttp_tiny_mcp.storage.sessions import DATA_KEY, Session
+from pydantic import BaseModel
+
+from .errors import Conflict
 
 CONSENT_KEY = "consent"
 
-DESTROYS = frozenset({"exec", "overwrite_image", "prune", "remove", "remove_image"})
-
+DESTROYS = frozenset(
+    {"exec", "overwrite_image", "prune", "remove", "remove_image", "remove_volume"}
+)
 LEVELS = ("never", "destructive", "changes")
 
 CALLER_PREFIX = "consent-"
@@ -41,16 +49,60 @@ REMEMBER: dict[str, Any] = {
 }
 
 
+class Confirmation(Enum):
+    ASK = "ask"
+    ALLOW = "allow"
+
+    def wrap(
+        self, handler: Callable[..., Awaitable[Any]], *, title: str | None = None
+    ) -> Callable[..., Awaitable[Any]]:
+        """Add a confirmation before the handler when the setting is ASK."""
+        if self is Confirmation.ALLOW:
+            return handler
+
+        @wraps(handler)
+        async def guarded(args: BaseModel, *, confirmation_exchange: Exchange, **deps: Any) -> Any:
+            target = " ".join(
+                str(value)
+                for field in ("container", "image", "name", "path")
+                if (value := getattr(args, field, None))
+            )
+            name = confirmation_exchange.call.target or guarded.__name__
+            subject = title or f"Run {name}"
+            question = f"{subject} for {target}?" if target else f"{subject}?"
+            if not await ask_for_confirmation(confirmation_exchange, name, target, question):
+                raise Conflict(f"not run: {refusal(confirmation_exchange)}")
+            return await handler(args, **deps)
+
+        # The registry uses the signature to inject dependencies and build tool schemas.
+        original = signature(handler)
+        exchange = Parameter("confirmation_exchange", Parameter.KEYWORD_ONLY, annotation=Exchange)
+        guarded.__dict__["__signature__"] = original.replace(
+            parameters=[*original.parameters.values(), exchange]
+        )
+        guarded.__annotations__ = {**get_type_hints(handler), exchange.name: Exchange}
+        return guarded
+
+
 class Policy:
     """Deployment-wide confirmation policy injected into handlers."""
 
-    def __init__(self, level: str = "destructive") -> None:
+    def __init__(
+        self, level: str = "destructive", *, overrides: Mapping[str, Confirmation] | None = None
+    ) -> None:
         if level not in LEVELS:
             raise ValueError(f"confirm must be one of {', '.join(LEVELS)}, not {level!r}")
         self.level = level
+        self.overrides = dict(overrides or {})
 
-    def asks(self, action: str) -> bool:
-        if self.level == "never":
+    def confirmation_for(self, name: str) -> Confirmation:
+        return self.overrides.get(name, Confirmation.ALLOW)
+
+    def asks(self, action: str, *, eligible: bool = True) -> bool:
+        tool = "commit" if action == "overwrite_image" else action
+        if (override := self.overrides.get(tool)) is not None:
+            return override is Confirmation.ASK
+        if not eligible or self.level == "never":
             return False
         if self.level == "changes":
             return True
@@ -217,12 +269,18 @@ def refusal(ex: Exchange, key: str = "confirm") -> str:
     return action.value if action is not None else "unanswered"
 
 
-async def confirm(ex: Exchange, policy: Policy, action: str, target: str, text: str) -> bool:
+async def confirm(
+    ex: Exchange, policy: Policy, action: str, target: str, text: str, *, eligible: bool = True
+) -> bool:
     """Apply policy and remembered grants before asking. An accepted form with confirmed=false is
     still a refusal.
     """
-    if not policy.asks(action):
+    if not policy.asks(action, eligible=eligible):
         return True
+    return await ask_for_confirmation(ex, action, target, text)
+
+
+async def ask_for_confirmation(ex: Exchange, action: str, target: str, text: str) -> bool:
     if await granted(ex, action, target):
         return True
     keepable = await remembering(ex) is not None
@@ -235,6 +293,7 @@ async def confirm(ex: Exchange, policy: Policy, action: str, target: str, text: 
 
 __all__ = [
     "CONFIRM",
+    "Confirmation",
     "CONSENT_KEY",
     "DESTROYS",
     "LEVELS",

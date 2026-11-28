@@ -79,7 +79,7 @@ For example, call `create` with:
 {"image": "redis:7-alpine", "name": "cache", "volumes": ["cache-data:/data"]}
 ```
 
-Before reading a file resource or calling `write`, `exec`, `start` or `restart`,
+Before reading a file resource or calling `read`, `write`, `exec`, `start` or `restart`,
 the server inspects the target container. It rejects host mounts, extra capabilities or devices,
 shared host namespaces, custom runtimes and relaxed security settings.
 New containers use `no-new-privileges` and the default bridge network unless
@@ -212,20 +212,24 @@ start a new one.
 | `stats` | Processor, memory, network and disk, as rates |
 | `create` | Make one and start it -- `docker run`, with the flags named |
 | `create_volume` | Create a local named volume with a description shown by `volumes` |
+| `remove_volume` | Remove one volume and its data after confirmation. Docker refuses if a container uses it |
 | `commit` | Save a stopped container as a `localhost/` image with a description |
 | `start`, `stop`, `restart` | The obvious things, reporting the state that followed |
 | `wait` | Hold until it is running, stopped, or healthy |
 | `exec` | Run a command inside it -- **asks unless the command only reads** |
+| `read` | Read a complete file from a running or stopped container |
 | `write` | Put a file into it, running or not |
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
 | `pull` | Download an image, reporting progress |
 
-Read complete files through `docker://containers/{name}/files{+path}`, including
-from stopped containers. Append the absolute path with its slashes. For example,
-use `docker://containers/cache/files/tmp/screenshot.png` for `/tmp/screenshot.png`.
-Percent-encode literal URI delimiters such as `#` and `?` in filenames. The
-resource uses the file signature for PNG, JPEG, GIF, WebP, PDF, ZIP and gzip.
-Other binary files use `application/octet-stream`.
+Call `read` with `container` and an absolute `path`. It returns UTF-8 text,
+an image block, or an embedded resource with the binary file. The server
+detects PNG, JPEG, GIF, WebP, PDF, ZIP and gzip by signature. Other binary
+files use `application/octet-stream`.
+
+You can also read the complete file through `docker://containers/{name}/files{+path}`.
+For example, use `docker://containers/cache/files/tmp/screenshot.png` for
+`/tmp/screenshot.png`. Percent-encode URI delimiters such as `#` and `?` in filenames.
 
 By default, `create` runs Docker's init as PID 1 to reap orphaned processes.
 This helps when `sleep infinity` keeps the container running and `exec` starts
@@ -332,18 +336,18 @@ before everything is a server whose questions nobody reads -- and there is
 usually a host in front of this one asking its own permission for every call,
 so a second question buys only the habit of clicking through both. Four things
 cut it down, in order: a policy decides which actions are worth a question at
-all, a command that only reads never asks, an answer that said "do not ask
+all, a command that only reads skips confirmation by default, an answer that said "do not ask
 again" is honoured, and what is left asks once.
 
 ```bash
 uv run docker-tiny-mcp                      # asks only before what cannot be undone
-uv run docker-tiny-mcp --confirm never      # asks nothing; the host in front already does
-uv run docker-tiny-mcp --confirm changes    # asks before anything that changes anything
+uv run docker-tiny-mcp --confirm never      # disables default confirmations
+uv run docker-tiny-mcp --confirm changes    # also asks before create, write and non-overwriting commit
 ```
 
 Under the default, `create` and `write` do not interrupt: creating is undone
 by removing, and a file written into a container goes away with it. `remove`,
-`remove_image`, `prune` and a command that is not merely reading do:
+`remove_image`, `remove_volume`, `prune` and a command that is not merely reading do:
 
 <!-- name: async test_readme_consent -->
 ```python
@@ -357,6 +361,22 @@ assert Policy().asks("remove") and not Policy().asks("write")
 assert not Policy("never").asks("remove")
 assert Policy("changes").asks("write")
 ```
+
+Override the policy for any Docker tool in `[confirm]`. Set a tool to
+`ask` to require approval or to `allow` to skip it. An omitted tool uses the
+global mode. An explicit `exec = ask` also asks before read-only commands.
+Confirmation can reuse a saved approval.
+
+```ini
+[confirm]
+mode = destructive
+remove_volume = ask
+read = allow
+```
+
+Use `--confirm-remove-volume ask` or set
+`DOCKER_TINY_MCP_CONFIRM_REMOVE_VOLUME=ask` to set the same flag. Existing
+`[DEFAULT]` keys named `confirm` still set the global mode.
 
 What was allowed is kept in the session store the package already has, so a
 second worker honours a permission the first one was given. `2026-07-28` keeps
@@ -407,7 +427,7 @@ with the first:
 
 ```python
 client = Docker(url=parser.docker_url) if parser.docker_url else Docker()
-return build(registry, client, Policy(parser.confirm)), storage, client
+return build(registry, client, parser.confirm.policy()), storage, client
 ```
 
 **State is SQLite.** `aiohttp_tiny_mcp.storage.sqlite` holds the sessions and the

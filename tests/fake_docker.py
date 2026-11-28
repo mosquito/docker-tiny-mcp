@@ -246,6 +246,7 @@ class FakeDocker:
         app.router.add_post("/{api:v[0-9.]+}/volumes/prune", self.prune_volumes)
         app.router.add_post("/{api:v[0-9.]+}/volumes/create", self.create_volume)
         app.router.add_get("/{api:v[0-9.]+}/volumes/{name}", self.inspect_volume)
+        app.router.add_delete("/{api:v[0-9.]+}/volumes/{name}", self.remove_volume)
         app.router.add_get("/{api:v[0-9.]+}/events", self.event_stream)
         return app
 
@@ -571,6 +572,25 @@ class FakeDocker:
         }
         self.volumes.append(volume)
         return web.json_response(volume)
+
+    async def remove_volume(self, request: web.Request) -> web.Response:
+        name = request.match_info["name"]
+        if any(
+            mount.get("Name") == name
+            for container in self.containers.values()
+            for mount in container["Mounts"]
+        ):
+            raise web.HTTPConflict(
+                text='{"message": "volume is in use"}', content_type="application/json"
+            )
+        for volume in self.volumes:
+            if volume["Name"] == name:
+                self.volumes.remove(volume)
+                self.volume_files.pop(name, None)
+                return web.Response(status=204)
+        raise web.HTTPNotFound(
+            text='{"message": "No such volume"}', content_type="application/json"
+        )
 
     async def inspect_network(self, request: web.Request) -> web.Response:
         for network in self.networks:

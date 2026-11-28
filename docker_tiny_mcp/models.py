@@ -81,6 +81,10 @@ class ExecRequest(ContainerRef):
     user: str | None = Field(None, description='Who to run it as, such as "postgres".')
 
 
+class ReadRequest(ContainerRef):
+    path: str = Field(description="Absolute path inside the container.")
+
+
 class WriteRequest(ContainerRef):
     path: str = Field(description="Absolute path to write, inside the container.")
     content: str = Field(description="What the file is to hold. It replaces what is there.")
@@ -172,10 +176,13 @@ class UnprivilegedCreateRequest(FixedNetworkCreateRequest):
     )
 
 
-class CreateVolumeRequest(BaseModel):
+class VolumeRef(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(pattern=rf"^{VOLUME_NAME}$", description="Name of the Docker volume.")
+
+
+class CreateVolumeRequest(VolumeRef):
     description: str = Field(min_length=1, description="What the volume holds or is for.")
 
 

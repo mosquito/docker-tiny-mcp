@@ -207,6 +207,8 @@ async def test_real_unprivileged_volume_survives_container_replacement(real_daem
                 created.append(container_name)
                 assert not made.is_error, made.content
                 if index == 0:
+                    in_use = await client.call_tool("remove_volume", {"name": volume_name})
+                    assert in_use.is_error and "volume is in use" in in_use.content[0].text
                     written = await client.call_tool(
                         "write",
                         {"container": container_name, "path": "/data/note", "content": "persisted"},
@@ -232,6 +234,9 @@ async def test_real_unprivileged_volume_survives_container_replacement(real_daem
                 )
                 assert not removed.is_error, removed.content
                 created.remove(container_name)
+            removed_volume = await client.call_tool("remove_volume", {"name": volume_name})
+            assert not removed_volume.is_error, removed_volume.content
+            assert removed_volume.content[0].text == f"removed {volume_name}"
     finally:
         for container_name in created:
             try:

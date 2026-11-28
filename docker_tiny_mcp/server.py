@@ -11,30 +11,32 @@ from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .resources import templates
 from .tools.create import fixed_network_create, unprivileged_create
 from .tools.prune import prune_fixed_network
+from .tools.read import read, read_unprivileged
 
 INSTRUCTIONS = (
     "Inspect and control Docker. Start with `containers` to find a target. "
     "Read `docker://containers/{name}` for details, and use `logs`, `stats` "
     "and `events` to investigate. Read `docker://info` to identify the daemon.\n\n"
-    "Append an absolute path to `docker://containers/{name}/files` to read a file, "
-    "for example `docker://containers/cache/files/tmp/note.txt`.\n\n"
+    "Use `read` with a container name and an absolute path to read a complete file. "
+    "You can also read it through `docker://containers/{name}/files{+path}`.\n\n"
     "To change something: `create` makes and starts a container, `start`, "
     "`stop` and `restart` do the obvious, `wait` holds until a container is "
     "running or healthy, `exec` runs a command inside one, and `write` puts a "
     "file into one. `prune`, `remove` and `remove_image` reclaim space.\n\n"
     "Use `create_volume` to make a named volume with a description. "
-    "Check `volumes` for its description and the containers that mount it.\n\n"
+    "Check `volumes` for its description and the containers that mount it. "
+    "Use `remove_volume` to delete one volume and its data.\n\n"
     "To save a prepared container as a `localhost/` image, write `/AGENTS.md` "
     "at its root, then use `stop`, then `commit`. Record its base image and what "
     "you installed, its purpose, and how to reproduce it. Include the working "
     "directory, commands, volume names and mount paths, and environment "
     "variable names. Keep secrets out of the file and the container. To use a "
-    "saved image, find it in `images` and read `/AGENTS.md` from a container "
+    "saved image, find it in `images` and use `read` on `/AGENTS.md` in a container "
     "created from that image.\n\n"
-    "Reading never asks, and neither does a command that only reads, such as "
-    "`ls` or `cat`. What cannot be undone -- `remove`, `remove_image`, "
-    "`prune`, and a command that is not merely reading -- asks once, and the "
-    "person answering may say not to ask again."
+    "The default policy skips confirmation for reads and read-only commands such as "
+    "`ls` and `cat`. It asks before `remove`, `remove_image`, `remove_volume`, `prune`, "
+    "overwriting an image with `commit`, or running a command that can change the container. "
+    "A person who approves an action can save the approval."
 )
 
 READS = Hint.READ_ONLY | Hint.IDEMPOTENT
@@ -54,8 +56,10 @@ def build(
     """Register handlers and provide the Docker client and deployment settings."""
     registry.instructions = INSTRUCTIONS
     registry.provide_instance(client)
-    registry.provide_instance(policy or Policy())
+    policy = policy or Policy()
+    registry.provide_instance(policy)
     registry.provide_instance(create_limits)
+
     if unprivileged:
         registry.instructions += (
             "\n\nUnprivileged mode: host mounts and privileged containers are forbidden. "
@@ -66,15 +70,53 @@ def build(
             "\n\nThe network is fixed by the server; network management is disabled."
         )
 
-    registry.tool(tools.containers, annotations=READS, icons=[Icons.BOX])
-    registry.tool(tools.images, annotations=READS, icons=[Icons.LAYER_GROUP])
+    registry.tool(
+        policy.confirmation_for("containers").wrap(tools.containers),
+        annotations=READS,
+        icons=[Icons.BOX],
+    )
+    registry.tool(
+        policy.confirmation_for("images").wrap(tools.images),
+        annotations=READS,
+        icons=[Icons.LAYER_GROUP],
+    )
     if not network:
-        registry.tool(tools.networks, annotations=READS, icons=[Icons.NETWORK_WIRED])
-    registry.tool(tools.volumes, annotations=READS, icons=[Icons.HARD_DRIVE])
-    registry.tool(tools.logs, annotations=WATCHES, icons=[Icons.FILE_LINES])
-    registry.tool(tools.stats, annotations=WATCHES, icons=[Icons.CHART_LINE])
-    registry.tool(tools.events, annotations=WATCHES, icons=[Icons.CLOCK_ROTATE_LEFT])
-    registry.tool(tools.wait, annotations=WATCHES, icons=[Icons.HOURGLASS_HALF])
+        registry.tool(
+            policy.confirmation_for("networks").wrap(tools.networks),
+            annotations=READS,
+            icons=[Icons.NETWORK_WIRED],
+        )
+    registry.tool(
+        policy.confirmation_for("volumes").wrap(tools.volumes),
+        annotations=READS,
+        icons=[Icons.HARD_DRIVE],
+    )
+    registry.tool(
+        policy.confirmation_for("logs").wrap(tools.logs),
+        annotations=WATCHES,
+        icons=[Icons.FILE_LINES],
+    )
+    registry.tool(
+        policy.confirmation_for("stats").wrap(tools.stats),
+        annotations=WATCHES,
+        icons=[Icons.CHART_LINE],
+    )
+    registry.tool(
+        policy.confirmation_for("events").wrap(tools.events),
+        annotations=WATCHES,
+        icons=[Icons.CLOCK_ROTATE_LEFT],
+    )
+    registry.tool(
+        policy.confirmation_for("wait").wrap(tools.wait),
+        annotations=WATCHES,
+        icons=[Icons.HOURGLASS_HALF],
+    )
+    registry.tool(
+        policy.confirmation_for("read").wrap(read_unprivileged if unprivileged else read),
+        name="read",
+        annotations=READS,
+        icons=[Icons.FILE],
+    )
 
     if unprivileged:
         registry.tool(
@@ -84,9 +126,16 @@ def build(
             icons=[Icons.PLUS],
         )
         registry.tool(
-            tools.start_unprivileged, name="start", annotations=Hint.IDEMPOTENT, icons=[Icons.PLAY]
+            policy.confirmation_for("start").wrap(tools.start_unprivileged),
+            name="start",
+            annotations=Hint.IDEMPOTENT,
+            icons=[Icons.PLAY],
         )
-        registry.tool(tools.restart_unprivileged, name="restart", icons=[Icons.ARROWS_ROTATE])
+        registry.tool(
+            policy.confirmation_for("restart").wrap(tools.restart_unprivileged),
+            name="restart",
+            icons=[Icons.ARROWS_ROTATE],
+        )
         registry.tool(
             tools.write_unprivileged, name="write", annotations=Hint.DESTRUCTIVE, icons=[Icons.PEN]
         )
@@ -106,25 +155,41 @@ def build(
             )
         else:
             registry.tool(tools.create, annotations=Hint.OPEN_WORLD, icons=[Icons.PLUS])
-        registry.tool(tools.start, annotations=Hint.IDEMPOTENT, icons=[Icons.PLAY])
-        registry.tool(tools.restart, icons=[Icons.ARROWS_ROTATE])
+        registry.tool(
+            policy.confirmation_for("start").wrap(tools.start),
+            annotations=Hint.IDEMPOTENT,
+            icons=[Icons.PLAY],
+        )
+        registry.tool(
+            policy.confirmation_for("restart").wrap(tools.restart), icons=[Icons.ARROWS_ROTATE]
+        )
         registry.tool(tools.write, annotations=Hint.DESTRUCTIVE, icons=[Icons.PEN])
         registry.tool(
             tools.exec, annotations=Hint.DESTRUCTIVE | Hint.OPEN_WORLD, icons=[Icons.TERMINAL]
         )
 
-    registry.tool(tools.stop, annotations=Hint.IDEMPOTENT, icons=[Icons.STOP])
+    registry.tool(
+        policy.confirmation_for("stop").wrap(tools.stop),
+        annotations=Hint.IDEMPOTENT,
+        icons=[Icons.STOP],
+    )
     registry.tool(tools.commit, annotations=Hint.DESTRUCTIVE, icons=[Icons.FLOPPY_DISK])
     registry.tool(tools.create_volume, annotations=Hint.IDEMPOTENT, icons=[Icons.HARD_DRIVE])
     registry.tool(tools.remove, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     registry.tool(tools.remove_image, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
+    registry.tool(tools.remove_volume, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     if network:
         registry.tool(
             prune_fixed_network, name="prune", annotations=Hint.DESTRUCTIVE, icons=[Icons.BROOM]
         )
     else:
         registry.tool(tools.prune, annotations=Hint.DESTRUCTIVE, icons=[Icons.BROOM])
-    registry.tool(tools.pull, streaming=True, annotations=Hint.OPEN_WORLD, icons=[Icons.DOWNLOAD])
+    registry.tool(
+        policy.confirmation_for("pull").wrap(tools.pull),
+        streaming=True,
+        annotations=Hint.OPEN_WORLD,
+        icons=[Icons.DOWNLOAD],
+    )
 
     registry.resource(
         "docker://info", resources.info, mime_type="application/json", icons=[Icons.CIRCLE_INFO]
