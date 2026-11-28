@@ -14,7 +14,7 @@ from aiodocker import Docker
 
 from docker_tiny_mcp import daemon
 from docker_tiny_mcp.errors import clear
-from docker_tiny_mcp.models import ContainerDetail, ContainerRef, short
+from docker_tiny_mcp.models import MIB, ContainerDetail, ContainerRef, short
 
 PROJECT_LABEL = "com.docker.compose.project"
 SERVICE_LABEL = "com.docker.compose.service"
@@ -65,6 +65,7 @@ def detail(raw: dict[str, Any]) -> ContainerDetail:
     networks = (raw.get("NetworkSettings") or {}).get("Networks") or {}
     health = (state.get("Health") or {}).get("Status")
     exit_code = state.get("ExitCode")
+    shm_bytes = host.get("ShmSize")
     return ContainerDetail(
         id=short(str(raw.get("Id", ""))),
         name=str(raw.get("Name", "")).lstrip("/"),
@@ -78,6 +79,7 @@ def detail(raw: dict[str, Any]) -> ContainerDetail:
         restart_count=int(raw.get("RestartCount", 0) or 0),
         restart_policy=str((host.get("RestartPolicy") or {}).get("Name") or "no"),
         init=host.get("Init"),
+        shm_size=shm_bytes / MIB if shm_bytes is not None else None,
         health=str(health) if health else None,
         exit_code=int(exit_code)
         if exit_code is not None and state.get("Status") != "running"

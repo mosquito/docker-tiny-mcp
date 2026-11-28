@@ -22,7 +22,10 @@ from docker_tiny_mcp.consent import Policy, confirm, refusal
 from docker_tiny_mcp.errors import Conflict, clear
 from docker_tiny_mcp.events import publish
 from docker_tiny_mcp.models import (
+    DEFAULT_CREATE_LIMITS,
+    MIB,
     Created,
+    CreateLimits,
     CreateRequest,
     FixedNetworkCreateRequest,
     PullRequest,
@@ -67,6 +70,7 @@ def configuration(
     workdir: str | None,
     user: str | None,
     init: bool = True,
+    shm_size: int | None = None,
 ) -> dict[str, Any]:
     """What `containers/create` takes, built from named arguments.
 
@@ -81,6 +85,8 @@ def configuration(
         exposed[key] = {}
         bindings.setdefault(key, []).append(binding)
     host: dict[str, Any] = {"RestartPolicy": {"Name": restart}, "Init": init}
+    if shm_size is not None:
+        host["ShmSize"] = shm_size * MIB
     if bindings:
         host["PortBindings"] = bindings
     if volumes:
@@ -111,7 +117,13 @@ def creation(args: CreateRequest) -> str:
     return said + "?"
 
 
-async def create(args: CreateRequest, client: Docker, ex: Exchange, policy: Policy) -> Created:
+async def create(
+    args: CreateRequest,
+    client: Docker,
+    ex: Exchange,
+    policy: Policy,
+    limits: CreateLimits = DEFAULT_CREATE_LIMITS,
+) -> Created:
     """Create a container, and start it unless told not to.
 
     This is `docker run`, with the flags named rather than written into one
@@ -121,13 +133,21 @@ async def create(args: CreateRequest, client: Docker, ex: Exchange, policy: Poli
     Asks first only where the policy says to: creating something is undone
     by removing it, so the default does not interrupt for this.
     """
-    return await create_container(args, client, ex, policy)
+    return await create_container(args, client, ex, policy, limits)
 
 
 async def create_container(
-    args: CreateRequest, client: Docker, ex: Exchange, policy: Policy, *, unprivileged: bool = False
+    args: CreateRequest,
+    client: Docker,
+    ex: Exchange,
+    policy: Policy,
+    limits: CreateLimits,
+    *,
+    unprivileged: bool = False,
 ) -> Created:
     """Create a container after checking deployment restrictions."""
+    if args.shm_size is not None and args.shm_size > limits.max_shm_size:
+        raise Conflict(f"shm_size exceeds the server limit of {limits.max_shm_size} MiB")
     if not await confirm(ex, policy, "create", args.image, creation(args)):
         raise Conflict(f"not created: {refusal(ex)}")
 
@@ -142,6 +162,7 @@ async def create_container(
         workdir=args.workdir,
         user=args.user,
         init=args.init,
+        shm_size=args.shm_size,
     )
     if unprivileged:
         await configure_unprivileged(client, args, config)
@@ -187,11 +208,15 @@ def fixed_network_create(network: str) -> Callable[..., Awaitable[Created]]:
     """Bind operator settings without exposing them as tool arguments."""
 
     async def create_fixed_network(
-        args: FixedNetworkCreateRequest, client: Docker, ex: Exchange, policy: Policy
+        args: FixedNetworkCreateRequest,
+        client: Docker,
+        ex: Exchange,
+        policy: Policy,
+        limits: CreateLimits,
     ) -> Created:
         """Create a container on the server's fixed network; callers cannot change the network."""
         request = CreateRequest(**args.model_dump(), network=network)
-        return await create_container(request, client, ex, policy)
+        return await create_container(request, client, ex, policy, limits)
 
     return create_fixed_network
 
@@ -200,7 +225,11 @@ def unprivileged_create(network: str | None) -> Callable[..., Awaitable[Created]
     """Bind the operator's network for unprivileged container creation."""
 
     async def create_unprivileged(
-        args: UnprivilegedCreateRequest, client: Docker, ex: Exchange, policy: Policy
+        args: UnprivilegedCreateRequest,
+        client: Docker,
+        ex: Exchange,
+        policy: Policy,
+        limits: CreateLimits,
     ) -> Created:
         """Create an isolated container with optional persistent named volumes.
 
@@ -208,6 +237,6 @@ def unprivileged_create(network: str | None) -> Callable[..., Awaitable[Created]
         Missing volumes use the local driver without mount options.
         """
         request = CreateRequest(**args.model_dump(), network=network)
-        return await create_container(request, client, ex, policy, unprivileged=True)
+        return await create_container(request, client, ex, policy, limits, unprivileged=True)
 
     return create_unprivileged

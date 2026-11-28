@@ -10,6 +10,7 @@ from fake_docker import CACHE, WORKER
 
 from docker_tiny_mcp.__main__ import Parser, assemble
 from docker_tiny_mcp.consent import Policy
+from docker_tiny_mcp.models import MIB, CreateLimits
 from docker_tiny_mcp.server import build
 
 EVERY_REVISION = AdapterSet.default().adapters
@@ -57,6 +58,37 @@ async def test_create_sets_docker_init_and_container_reports_it(url, fake):
             assert detail.structured_content["init"] is options.get("init", True)
             host = fake.created[-1]["config"]["HostConfig"]
             assert host["Init"] is options.get("init", True)
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        {"create_limits": CreateLimits(max_shm_size=128)},
+        {"unprivileged": True, "create_limits": CreateLimits(max_shm_size=128)},
+    ],
+    indirect=True,
+)
+async def test_create_applies_shared_memory_size_within_the_server_limit(url, fake):
+    args = {"image": "redis:7", "start": False}
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for value in (129, 0, -1, True):
+            denied = await client.call_tool("create", {**args, "shm_size": value})
+            assert denied.is_error
+            if value == 129:
+                assert "128 MiB" in denied.content[0].text
+        assert not fake.created
+
+        for options, size in (({"shm_size": 128}, 128), ({}, 64)):
+            made = await client.call_tool("create", {**args, **options})
+            assert not made.is_error
+            detail = await client.call_tool(
+                "container", {"container": made.structured_content["id"]}
+            )
+            assert detail.structured_content["shm_size"] == size
+    configured, default = [item["config"]["HostConfig"] for item in fake.created]
+    assert configured["ShmSize"] == 128 * MIB
+    assert "ShmSize" not in default
 
 
 @pytest.mark.parametrize(

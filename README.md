@@ -228,6 +228,12 @@ This helps when `sleep infinity` keeps the container running and `exec` starts
 background services. Set `init=false` if the container command must run as
 PID 1. The `container` tool reports the configured value.
 
+Set `shm_size` on `create` to size `/dev/shm` in MiB. Docker normally uses
+64 MiB when the field is omitted. The server limits explicit sizes to 1024 MiB
+by default. Set `--max-shm-size`, `DOCKER_TINY_MCP_MAX_SHM_SIZE`, or
+`max_shm_size` in the config file to change that limit. The `container` tool
+reports the size in MiB.
+
 To reuse a prepared container, write `/AGENTS.md` at its root, stop the
 container and call `commit` with an image name such as `dev-env:v1` and a
 description. The image appears in `images` as `localhost/dev-env:v1`. Set

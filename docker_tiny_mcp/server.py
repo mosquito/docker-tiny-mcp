@@ -7,6 +7,7 @@ from aiohttp_tiny_mcp import Hint, Icons, Registry
 
 from . import prompts, resources, tools
 from .consent import Policy
+from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .resources import templates
 from .tools.create import fixed_network_create, unprivileged_create
 from .tools.prune import prune_fixed_network
@@ -47,11 +48,13 @@ def build(
     *,
     unprivileged: bool = False,
     network: str | None = None,
+    create_limits: CreateLimits = DEFAULT_CREATE_LIMITS,
 ) -> Registry:
-    """Register handlers and inject the Docker client and deployment confirmation policy."""
+    """Register handlers and provide the Docker client and deployment settings."""
     registry.instructions = INSTRUCTIONS
     registry.provide_instance(client)
     registry.provide_instance(policy or Policy())
+    registry.provide_instance(create_limits)
     if unprivileged:
         registry.instructions += (
             "\n\nUnprivileged mode: host mounts and privileged containers are forbidden. "

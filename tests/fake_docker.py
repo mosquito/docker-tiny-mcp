@@ -405,7 +405,7 @@ class FakeDocker:
         self.files[identity] = dict(self.image_files.get(image["Id"], {})) if image else {}
         host = config.get("HostConfig", {})
         self.inspect_overrides[identity] = {
-            "HostConfig": host,
+            "HostConfig": {"ShmSize": 64 * 1024**2, **host},
             "Mounts": [
                 {
                     "Type": mount["Type"],

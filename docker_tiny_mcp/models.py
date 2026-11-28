@@ -7,6 +7,7 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Stream = Literal["stdout", "stderr"]
+MIB = 1024**2
 
 
 class Nothing(BaseModel):
@@ -103,6 +104,13 @@ class Written(BaseModel):
     note: str | None = None
 
 
+class CreateLimits(BaseModel, frozen=True):
+    max_shm_size: int = Field(1024, ge=1, le=(2**63 - 1) // MIB, strict=True)
+
+
+DEFAULT_CREATE_LIMITS = CreateLimits()
+
+
 class CreateOptions(BaseModel):
     """Container creation options; only image is required."""
 
@@ -133,6 +141,12 @@ class CreateOptions(BaseModel):
             "command such as sleep infinity will run daemons through exec. Set false "
             "if the command must run as PID 1."
         ),
+    )
+    shm_size: int | None = Field(
+        None,
+        gt=0,
+        strict=True,
+        description="Size of /dev/shm in MiB. Omit to use the Docker default.",
     )
     workdir: str | None = Field(None, description="Directory its command starts in.")
     user: str | None = Field(None, description="Who its command runs as.")
@@ -284,6 +298,7 @@ class ContainerDetail(BaseModel):
     restart_count: int
     restart_policy: str = Field("no", description="What the daemon does after it stops.")
     init: bool | None = Field(None, description="Use Docker init. Null means the daemon default.")
+    shm_size: float | None = Field(None, description="Size of /dev/shm in MiB.")
     health: str | None = Field(None, description="healthy, unhealthy, starting, or absent.")
     exit_code: int | None = Field(None, description="Set once it has stopped.")
     error: str | None = None
