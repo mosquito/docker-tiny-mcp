@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import pytest
+from aiohttp.test_utils import TestServer
+from aiohttp_tiny_mcp import AdapterSet, Client, Endpoint, elicit_accept, elicit_decline
 
-from docker_tiny_mcp.__main__ import Parser
+from docker_tiny_mcp.__main__ import Confirm, Parser, assemble
+from docker_tiny_mcp.consent import Confirmation
 
 CONFIG = """
 [DEFAULT]
@@ -58,13 +61,90 @@ def test_a_config_file_holds_every_setting(tmp_path):
     assert parser.jwt.issuer == "https://docker.example.com"
 
 
+def test_confirmation_flags_follow_settings_precedence(tmp_path, monkeypatch):
+    path = tmp_path / "docker-tiny-mcp.ini"
+    path.write_text(
+        "[DEFAULT]\nconfirm = never\n[confirm]\nread = ask\nremove_volume = ask\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("DOCKER_TINY_MCP_CONFIRM_READ", "allow")
+    parser = Parser(config_files=[path], auto_env_var_prefix="DOCKER_TINY_MCP_").parse_args(
+        ["--confirm-remove-volume", "allow", "--confirm-start", "ask"]
+    )
+    assert parser.confirm.mode == "never"
+    assert parser.confirm.policy().overrides == {
+        "read": Confirmation.ALLOW,
+        "remove_volume": Confirmation.ALLOW,
+        "start": Confirmation.ASK,
+    }
+    assert Parser().parse_args([]).confirm.policy().overrides == {}
+
+
+@pytest.mark.parametrize("revision", ["2026-07-28", "2025-03-26"])
+async def test_configured_tool_confirmations(docker_url, fake, tmp_path, revision):
+    parser = Parser().parse_args(
+        [
+            "--docker-url",
+            docker_url,
+            "--state",
+            str(tmp_path / "state.sqlite3"),
+            "--confirm-read",
+            "ask",
+            "--confirm-exec",
+            "ask",
+            "--confirm-pull",
+            "ask",
+            "--confirm-remove-volume",
+            "allow",
+        ]
+    )
+    registry, storage, docker = assemble(parser)
+    asked = []
+    replies = iter(
+        [elicit_decline(), elicit_accept({"confirmed": True}), elicit_decline(), elicit_decline()]
+    )
+
+    async def answer(request):
+        asked.append(request["params"]["message"])
+        return next(replies)
+
+    adapter = AdapterSet.default().by_version[revision]
+    try:
+        assert set(registry.tools) == set(Confirm.__annotations__) - {"mode"}
+        async with TestServer(Endpoint(registry).app("/mcp")) as server:
+            async with Client(str(server.make_url("/mcp")), adapter, on_ask=answer) as client:
+                await client.initialize()
+                sample = {"container": "cache", "path": "/etc/redis.conf"}
+                declined = await client.call_tool("read", sample)
+                assert declined.is_error and not fake.archive_reads
+                read = await client.call_tool("read", sample)
+                assert read.content[0].text == "maxmemory 256mb\n"
+                await client.call_tool("exec", {"container": "cache", "command": ["ls"]})
+                assert not fake.executed
+                pull = await client.call_tool("pull", {"image": "redis:7"})
+                assert pull.is_error and not fake.pulled
+                removed = await client.call_tool("remove_volume", {"name": "orphan-data"})
+                assert removed.content[0].text == "removed orphan-data"
+    finally:
+        await docker.close()
+        await storage.close()
+
+    assert asked == [
+        "Run read for cache /etc/redis.conf?",
+        "Run read for cache /etc/redis.conf?",
+        "Run `ls` inside cache?",
+        "Run pull for redis:7?",
+    ]
+
+
 def test_the_generated_config_names_every_setting(tmp_path):
     path = tmp_path / "generated.ini"
     with pytest.raises(SystemExit) as stopped:
-        Parser().parse_args(["--generate-config", str(path)])
+        Parser().parse_args(["--confirm-remove-volume", "ask", "--generate-config", str(path)])
     assert stopped.value.code == 0
     written = path.read_text(encoding="utf-8")
     assert "[DEFAULT]" in written and "[jwt]" in written
+    assert "[confirm]" in written
     for key in (
         "state",
         "network",
@@ -81,3 +161,4 @@ def test_the_generated_config_names_every_setting(tmp_path):
     parser.parse_args([])
     assert parser.network == "" and parser.unprivileged is False
     assert not parser.allowed_origin
+    assert parser.confirm.policy().overrides == {"remove_volume": Confirmation.ASK}

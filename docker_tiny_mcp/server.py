@@ -6,7 +6,7 @@ from aiodocker import Docker
 from aiohttp_tiny_mcp import Hint, Icons, Registry
 
 from . import prompts, resources, tools
-from .consent import Policy
+from .consent import Policy, confirm_configured_tools
 from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .resources import templates
 from .tools.create import fixed_network_create, unprivileged_create
@@ -33,10 +33,10 @@ INSTRUCTIONS = (
     "variable names. Keep secrets out of the file and the container. To use a "
     "saved image, find it in `images` and use `read` on `/AGENTS.md` in a container "
     "created from that image.\n\n"
-    "Reading never asks, and neither does a command that only reads, such as "
-    "`ls` or `cat`. What cannot be undone -- `remove`, `remove_image`, "
-    "`remove_volume`, `prune`, and a command that is not merely reading -- asks once, and the "
-    "person answering may say not to ask again."
+    "The default policy skips confirmation for reads and read-only commands such as "
+    "`ls` and `cat`. It asks before `remove`, `remove_image`, `remove_volume`, `prune`, "
+    "overwriting an image with `commit`, or running a command that can change the container. "
+    "A person who approves an action can save the approval."
 )
 
 READS = Hint.READ_ONLY | Hint.IDEMPOTENT
@@ -56,7 +56,8 @@ def build(
     """Register handlers and provide the Docker client and deployment settings."""
     registry.instructions = INSTRUCTIONS
     registry.provide_instance(client)
-    registry.provide_instance(policy or Policy())
+    policy = policy or Policy()
+    registry.provide_instance(policy)
     registry.provide_instance(create_limits)
     if unprivileged:
         registry.instructions += (
@@ -134,6 +135,7 @@ def build(
     else:
         registry.tool(tools.prune, annotations=Hint.DESTRUCTIVE, icons=[Icons.BROOM])
     registry.tool(tools.pull, streaming=True, annotations=Hint.OPEN_WORLD, icons=[Icons.DOWNLOAD])
+    confirm_configured_tools(registry, policy)
 
     registry.resource(
         "docker://info", resources.info, mime_type="application/json", icons=[Icons.CIRCLE_INFO]

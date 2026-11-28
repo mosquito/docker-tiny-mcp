@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
+from configparser import ConfigParser
 from importlib.metadata import version
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 import argclass
 from aiodocker import Docker
@@ -21,7 +23,7 @@ from aiohttp_tiny_mcp.auth.jwt import HMACJWTVerifier
 from aiohttp_tiny_mcp.console import Console
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore, SqliteStorage
 
-from .consent import LEVELS, Policy
+from .consent import LEVELS, Confirmation, Policy
 from .events import watch
 from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .server import build
@@ -61,8 +63,74 @@ class JWT(argclass.Group):
     )
 
 
+CONFIRM_TOOL = argclass.EnumArgument(Confirmation, lowercase=True, required=False)
+
+
+class Confirm(argclass.Group):
+    mode: str = argclass.Argument(
+        "--confirm",
+        default="destructive",
+        env_var="DOCKER_TINY_MCP_CONFIRM",
+        choices=LEVELS,
+        help="Default confirmation policy for tools without an override.",
+    )
+    commit: Confirmation | None = CONFIRM_TOOL
+    containers: Confirmation | None = CONFIRM_TOOL
+    create: Confirmation | None = CONFIRM_TOOL
+    create_volume: Confirmation | None = CONFIRM_TOOL
+    events: Confirmation | None = CONFIRM_TOOL
+    exec: Confirmation | None = CONFIRM_TOOL
+    images: Confirmation | None = CONFIRM_TOOL
+    logs: Confirmation | None = CONFIRM_TOOL
+    networks: Confirmation | None = CONFIRM_TOOL
+    prune: Confirmation | None = CONFIRM_TOOL
+    pull: Confirmation | None = CONFIRM_TOOL
+    read: Confirmation | None = CONFIRM_TOOL
+    remove: Confirmation | None = CONFIRM_TOOL
+    remove_image: Confirmation | None = CONFIRM_TOOL
+    remove_volume: Confirmation | None = CONFIRM_TOOL
+    restart: Confirmation | None = CONFIRM_TOOL
+    start: Confirmation | None = CONFIRM_TOOL
+    stats: Confirmation | None = CONFIRM_TOOL
+    stop: Confirmation | None = CONFIRM_TOOL
+    volumes: Confirmation | None = CONFIRM_TOOL
+    wait: Confirmation | None = CONFIRM_TOOL
+    write: Confirmation | None = CONFIRM_TOOL
+
+    def policy(self) -> Policy:
+        return Policy(
+            self.mode,
+            overrides={
+                name: value
+                for name in self.__annotations__
+                if isinstance(value := getattr(self, name), Confirmation)
+            },
+        )
+
+
+class ConfigDefaults(argclass.INIDefaultsParser):
+    """Map the old INI confirmation mode to the confirm group."""
+
+    def parse(self) -> Mapping[str, Any]:
+        values = super().parse()
+        confirm = values.get("confirm")
+        if isinstance(confirm, str):
+            self._values["confirm"] = {"mode": confirm}
+        elif isinstance(confirm, dict) and "mode" not in confirm:
+            # The confirm section replaces the same key from DEFAULT.
+            ini = ConfigParser(allow_no_value=True, strict=self._strict)
+            ini.read(self.loaded_files)
+            if (mode := ini.defaults().get("confirm")) is not None:
+                confirm["mode"] = mode
+        return self._values
+
+
 class Parser(argclass.Parser):
     """docker-tiny-mcp -- an MCP server for Docker."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        kwargs.setdefault("config_parser_class", ConfigDefaults)
+        super().__init__(*args, **kwargs)
 
     state: Path = argclass.Argument(
         default=Path("docker-tiny-mcp.sqlite3"),
@@ -120,15 +188,9 @@ class Parser(argclass.Parser):
             'as ["https://docker.example.com"].'
         ),
     )
-    confirm: str = argclass.Argument(
-        default="destructive",
-        choices=LEVELS,
-        help=(
-            "What to ask a person about. 'destructive' asks only before what "
-            "cannot be undone; 'never' asks nothing, for a host that already "
-            "asks its own permission; 'changes' asks before anything that "
-            "changes anything."
-        ),
+    confirm = Confirm(
+        title="Tool confirmations",
+        description="Set a tool to ask or allow. Omit it to use the default policy.",
     )
     session_ttl: int = argclass.Argument(default=3600, help="Seconds a session lives without use.")
     generate_config = argclass.Argument(
@@ -190,7 +252,7 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker]:
         build(
             registry,
             client,
-            Policy(parser.confirm),
+            parser.confirm.policy(),
             unprivileged=parser.unprivileged,
             network=parser.network,
             create_limits=create_limits,

@@ -8,17 +8,23 @@ changes. Grants use shared session storage.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Mapping
+from enum import Enum
 from typing import Any
 
-from aiohttp_tiny_mcp import Exchange, elicit
+from aiohttp_tiny_mcp import Exchange, Registry, elicit
 from aiohttp_tiny_mcp.storage.namespaces import scoped
 from aiohttp_tiny_mcp.storage.sessions import DATA_KEY, Session
+from pydantic import BaseModel
+
+from .errors import Conflict
 
 CONSENT_KEY = "consent"
 
 DESTROYS = frozenset(
     {"exec", "overwrite_image", "prune", "remove", "remove_image", "remove_volume"}
 )
+ASKS_IN_HANDLER = (DESTROYS - {"overwrite_image"}) | {"commit", "create", "create_volume", "write"}
 
 LEVELS = ("never", "destructive", "changes")
 
@@ -43,16 +49,27 @@ REMEMBER: dict[str, Any] = {
 }
 
 
+class Confirmation(Enum):
+    ASK = "ask"
+    ALLOW = "allow"
+
+
 class Policy:
     """Deployment-wide confirmation policy injected into handlers."""
 
-    def __init__(self, level: str = "destructive") -> None:
+    def __init__(
+        self, level: str = "destructive", *, overrides: Mapping[str, Confirmation] | None = None
+    ) -> None:
         if level not in LEVELS:
             raise ValueError(f"confirm must be one of {', '.join(LEVELS)}, not {level!r}")
         self.level = level
+        self.overrides = dict(overrides or {})
 
-    def asks(self, action: str) -> bool:
-        if self.level == "never":
+    def asks(self, action: str, *, eligible: bool = True) -> bool:
+        tool = "commit" if action == "overwrite_image" else action
+        if (override := self.overrides.get(tool)) is not None:
+            return override is Confirmation.ASK
+        if not eligible or self.level == "never":
             return False
         if self.level == "changes":
             return True
@@ -219,11 +236,13 @@ def refusal(ex: Exchange, key: str = "confirm") -> str:
     return action.value if action is not None else "unanswered"
 
 
-async def confirm(ex: Exchange, policy: Policy, action: str, target: str, text: str) -> bool:
+async def confirm(
+    ex: Exchange, policy: Policy, action: str, target: str, text: str, *, eligible: bool = True
+) -> bool:
     """Apply policy and remembered grants before asking. An accepted form with confirmed=false is
     still a refusal.
     """
-    if not policy.asks(action):
+    if not policy.asks(action, eligible=eligible):
         return True
     if await granted(ex, action, target):
         return True
@@ -235,8 +254,36 @@ async def confirm(ex: Exchange, policy: Policy, action: str, target: str, text: 
     return True
 
 
+def confirm_configured_tools(registry: Registry, policy: Policy) -> None:
+    """Add confirmation to configured tools that do not ask in their handlers."""
+
+    def guard(name: str) -> None:
+        spec = registry.tools[name]
+        bound = spec.bound
+
+        async def guarded(args: BaseModel, confirmation_exchange: Exchange, **deps: Any) -> Any:
+            target = " ".join(
+                str(value)
+                for field in ("container", "image", "name", "path")
+                if (value := getattr(args, field, None))
+            )
+            subject = f"{name} for {target}" if target else name
+            if not await confirm(confirmation_exchange, policy, name, target, f"Run {subject}?"):
+                raise Conflict(f"not run: {refusal(confirmation_exchange)}")
+            return await bound.fn(args, **deps)
+
+        spec.bound = bound.model_copy(
+            update={"fn": guarded, "plan": (*bound.plan, ("confirmation_exchange", Exchange))}
+        )
+
+    for name, mode in policy.overrides.items():
+        if mode is Confirmation.ASK and name in registry.tools and name not in ASKS_IN_HANDLER:
+            guard(name)
+
+
 __all__ = [
     "CONFIRM",
+    "Confirmation",
     "CONSENT_KEY",
     "DESTROYS",
     "LEVELS",

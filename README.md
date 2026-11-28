@@ -336,13 +336,13 @@ before everything is a server whose questions nobody reads -- and there is
 usually a host in front of this one asking its own permission for every call,
 so a second question buys only the habit of clicking through both. Four things
 cut it down, in order: a policy decides which actions are worth a question at
-all, a command that only reads never asks, an answer that said "do not ask
+all, a command that only reads skips confirmation by default, an answer that said "do not ask
 again" is honoured, and what is left asks once.
 
 ```bash
 uv run docker-tiny-mcp                      # asks only before what cannot be undone
-uv run docker-tiny-mcp --confirm never      # asks nothing; the host in front already does
-uv run docker-tiny-mcp --confirm changes    # asks before anything that changes anything
+uv run docker-tiny-mcp --confirm never      # disables default confirmations
+uv run docker-tiny-mcp --confirm changes    # also asks before create, write and non-overwriting commit
 ```
 
 Under the default, `create` and `write` do not interrupt: creating is undone
@@ -361,6 +361,22 @@ assert Policy().asks("remove") and not Policy().asks("write")
 assert not Policy("never").asks("remove")
 assert Policy("changes").asks("write")
 ```
+
+Override the policy for any Docker tool in `[confirm]`. Set a tool to
+`ask` to require approval or to `allow` to skip it. An omitted tool uses the
+global mode. An explicit `exec = ask` also asks before read-only commands.
+Confirmation can reuse a saved approval.
+
+```ini
+[confirm]
+mode = destructive
+remove_volume = ask
+read = allow
+```
+
+Use `--confirm-remove-volume ask` or set
+`DOCKER_TINY_MCP_CONFIRM_REMOVE_VOLUME=ask` to set the same flag. Existing
+`[DEFAULT]` keys named `confirm` still set the global mode.
 
 What was allowed is kept in the session store the package already has, so a
 second worker honours a permission the first one was given. `2026-07-28` keeps
@@ -411,7 +427,7 @@ with the first:
 
 ```python
 client = Docker(url=parser.docker_url) if parser.docker_url else Docker()
-return build(registry, client, Policy(parser.confirm)), storage, client
+return build(registry, client, parser.confirm.policy()), storage, client
 ```
 
 **State is SQLite.** `aiohttp_tiny_mcp.storage.sqlite` holds the sessions and the
