@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import sys
-from urllib.parse import quote
 
 import pytest
 from aiohttp_tiny_mcp import Client, ClientError, StdioClient
@@ -82,7 +81,8 @@ async def test_catalogue_icons_follow_the_protocol_revision(url, revision):
             )
 
 
-async def test_stdio_resource_tools_and_server_metadata(docker_url, tmp_path, monkeypatch):
+@pytest.mark.parametrize("prompt_mode", ["resource", "tool"])
+async def test_stdio_prompts_and_server_metadata(docker_url, tmp_path, monkeypatch, prompt_mode):
     dist_info = tmp_path / "docker_tiny_mcp-9.8.7.dist-info"
     dist_info.mkdir()
     (dist_info / "METADATA").write_text("Name: docker-tiny-mcp\nVersion: 9.8.7\n", encoding="utf-8")
@@ -98,11 +98,16 @@ async def test_stdio_resource_tools_and_server_metadata(docker_url, tmp_path, mo
         str(tmp_path / "stdio.sqlite3"),
         "--stdio-resources",
         "tool",
+        "--stdio-prompts",
+        prompt_mode,
         adapter=MODERN,
     ) as client:
         found = await client.initialize()
         catalogue = await client.request_method("tools/list")
-        result = await client.call_tool("mcp_resources_read", {"uri": "mcp-prompt:///reclaim"})
+        if prompt_mode == "resource":
+            result = await client.call_tool("mcp_resources_read", {"uri": "prompt://reclaim"})
+        else:
+            result = await client.call_tool("mcp_prompts_get", {"name": "reclaim"})
 
     info = found["_meta"]["io.modelcontextprotocol/serverInfo"]
     assert info["version"] == "9.8.7"
@@ -294,10 +299,8 @@ async def test_http_prompts_can_be_read_as_resources(url):
     async with Client(url + "?prompts=resource", MODERN) as client:
         await client.initialize()
         templates = {entry.uri_template for entry in await client.list_resource_templates()}
-        template = "mcp-prompt:///diagnose?arguments={arguments}"
-        assert template in templates
-        arguments = quote(json.dumps({"container": "worker"}), safe="")
-        result = await client.read_resource(template.replace("{arguments}", arguments))
+        assert "prompt://diagnose?container={container}" in templates
+        result = await client.read_resource("prompt://diagnose?container=worker")
 
     messages = json.loads(result.contents[0].text)["messages"]
     assert "Container worker" in messages[0]["content"]["text"]

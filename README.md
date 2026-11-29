@@ -50,11 +50,15 @@ DOCKER_TINY_MCP_ALLOWED_ORIGIN='["https://docker.example.com"]' uv run docker-ti
 Open `/console` to browse the MCP catalogue. Clients on MCP `2025-11-25` or
 `2026-07-28` receive light and dark icons for the server and its catalogue entries.
 
-For an HTTP client that lacks native prompts, add `prompts=resource` to the
-endpoint URL. For a client that can only call tools, add `resources=tool` to
-list and read resources and prompts with `mcp_resources_list` and
-`mcp_resources_read`. Over stdio, use `--stdio-prompts resource` or
-`--stdio-resources tool` respectively.
+For HTTP, set `resources=tool` to use `mcp_resources_list` and
+`mcp_resources_read`. Set `prompts=resource` to add prompts to the resource
+catalogue. A prompt URI uses one query parameter per argument, as in
+`prompt://diagnose?container=worker`. Set `prompts=tool` to use
+`mcp_prompts_list` and `mcp_prompts_get`.
+
+For stdio, use `--stdio-resources tool` for resource tools and
+`--stdio-prompts tool` for prompt tools. Use `--stdio-prompts resource` to
+add prompts to the resource catalogue.
 
 ## Unprivileged mode
 

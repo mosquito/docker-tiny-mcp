@@ -161,10 +161,10 @@ class Parser(argclass.Parser):
         choices=("native", "tool"),
         help="Select native resources or resource tools for stdio clients.",
     )
-    stdio_prompts: Literal["native", "resource"] = argclass.Argument(
+    stdio_prompts: Literal["native", "resource", "tool"] = argclass.Argument(
         default="native",
-        choices=("native", "resource"),
-        help="Add prompts to the resource catalogue for stdio clients.",
+        choices=("native", "resource", "tool"),
+        help="Select the prompt interface for stdio clients.",
     )
     jwt = JWT(
         title="JWT authentication",
