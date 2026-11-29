@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from aiodocker.exceptions import DockerError
 from fake_docker import stamp
-from fake_exchange import FakeExchange, FakeSession
+from fake_exchange import FakeExchange
 
 from docker_tiny_mcp import tools
 from docker_tiny_mcp.consent import Policy, only_reads
@@ -312,49 +312,8 @@ async def test_a_reading_command_runs_without_asking(client, fake):
     assert result.exit_code == 0
 
 
-async def test_a_permission_given_once_is_not_asked_for_twice(client, fake):
-    session = FakeSession()
-    ex = FakeExchange(answers={"confirm": {"confirmed": True, "remember": "this"}}, session=session)
-    await tools.write(
-        WriteRequest(container="cache", path="/tmp/a", content="one"), client, ex, CHANGES
-    )
-    await tools.write(
-        WriteRequest(container="cache", path="/tmp/b", content="two"), client, ex, CHANGES
-    )
-    assert len(ex.asked) == 1
-    assert session.values["consent"] == ["write:cache"]
-    assert [path for _, path, _ in fake.written] == ["/tmp/a", "/tmp/b"]
-
-
-async def test_a_permission_for_anything_covers_another_container(client, fake):
-    session = FakeSession()
-    ex = FakeExchange(answers={"confirm": {"confirmed": True, "remember": "any"}}, session=session)
-    await tools.write(
-        WriteRequest(container="cache", path="/tmp/a", content="one"), client, ex, CHANGES
-    )
-    await tools.write(
-        WriteRequest(container="worker", path="/tmp/b", content="two"), client, ex, CHANGES
-    )
-    assert len(ex.asked) == 1
-    assert session.values["consent"] == ["write:*"]
-
-
-async def test_an_answer_that_says_once_is_asked_again(client, fake):
-    session = FakeSession()
-    ex = FakeExchange(answers={"confirm": {"confirmed": True}}, session=session)
-    await tools.write(
-        WriteRequest(container="cache", path="/tmp/a", content="one"), client, ex, CHANGES
-    )
-    await tools.write(
-        WriteRequest(container="cache", path="/tmp/b", content="two"), client, ex, CHANGES
-    )
-    assert len(ex.asked) == 2
-    assert "consent" not in session.values
-
-
-async def test_a_permission_is_not_kept_where_there_is_no_session(client, fake):
-    """Do not retain permissions without a caller to associate them with."""
-    ex = FakeExchange(answers={"confirm": {"confirmed": True, "remember": "any"}})
+async def test_every_confirmation_asks_again(client, fake):
+    ex = FakeExchange(answers={"confirm": {"confirmed": True}})
     await tools.write(
         WriteRequest(container="cache", path="/tmp/a", content="one"), client, ex, CHANGES
     )

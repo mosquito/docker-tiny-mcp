@@ -18,7 +18,7 @@ async def create_volume(
     The volume uses the local driver without mount options. A volume with
     the same name can be reused if its description and settings match.
     """
-    if not await confirm(ex, policy, "create_volume", args.name, f"Create volume {args.name}?"):
+    if not await confirm(ex, policy, "create_volume", f"Create volume {args.name}?"):
         raise Conflict(f"volume not created: {refusal(ex)}")
 
     labels = {"description": args.description}

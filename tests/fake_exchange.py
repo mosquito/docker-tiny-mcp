@@ -1,4 +1,4 @@
-"""Handler test doubles for elicitation and remembered permissions."""
+"""Handler test doubles for elicitation."""
 
 from __future__ import annotations
 
@@ -23,29 +23,14 @@ class FakeRegistry:
         self.session_store = MemorySessionStore()
 
 
-class FakeSession:
-    """Dict-backed session double for handler permission checks."""
-
-    def __init__(self) -> None:
-        self.values: dict[str, Any] = {}
-
-    def get(self, key: str, default: Any = None) -> Any:
-        return self.values.get(key, default)
-
-    async def set(self, key: str, value: Any) -> None:
-        self.values[key] = value
-
-
 class FakeExchange:
     def __init__(
         self,
         *,
         answers: Mapping[str, Mapping[str, Any]] | None = None,
         action: str = "accept",
-        session: FakeSession | None = None,
     ) -> None:
         self.answers = dict(answers or {})
-        self.session = session
         self.action_taken = AnswerAction(action)
         self.asked: list[str] = []
         self.logged: list[tuple[str, Any]] = []

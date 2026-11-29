@@ -54,7 +54,6 @@ async def write(args: WriteRequest, client: Docker, ex: Exchange, policy: Policy
         ex,
         policy,
         "write",
-        args.container,
         f"Write {len(args.content)} bytes to {args.path} inside {args.container}? "
         "Whatever is there now is replaced.",
     ):

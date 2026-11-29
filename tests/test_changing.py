@@ -234,38 +234,6 @@ async def test_a_refused_command_does_not_run(url, fake):
     assert fake.executed == []
 
 
-@pytest.mark.parametrize("adapter", EVERY_REVISION, ids=lambda a: a.version)
-async def test_a_permission_is_remembered_on_every_revision(url, fake, adapter):
-    """Grants must survive separate requests, including revisions without protocol sessions."""
-    asked: list[str] = []
-
-    async def answer(request):
-        asked.append(request["params"]["message"])
-        return elicit_accept({"confirmed": True, "remember": "any"})
-
-    async with Client(url, adapter, on_ask=answer) as client:
-        await client.initialize()
-        await client.call_tool("remove_image", {"image": "postgres:16"})
-        await client.call_tool("remove_image", {"image": "redis:7"})
-
-    assert len(asked) == 1, "the second removal asked again"
-    assert fake.removed_images == ["postgres:16", "redis:7"]
-
-
-async def test_the_choice_is_offered_only_where_it_can_be_kept(url, fake):
-    schemas: list[dict] = []
-
-    async def answer(request):
-        schemas.append(request["params"]["requestedSchema"])
-        return elicit_accept({"confirmed": True})
-
-    async with Client(url, MODERN, on_ask=answer) as client:
-        await client.initialize()
-        await client.call_tool("remove", {"container": "worker"})
-
-    assert "remember" in schemas[0]["properties"]
-
-
 async def test_a_file_is_read_and_written_through_the_server(url, fake):
     uri = "docker://containers/worker/files/app/settings.ini"
     async with Client(url, MODERN, on_ask=agreeing()) as client:

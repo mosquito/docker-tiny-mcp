@@ -99,7 +99,7 @@ async def test_a_real_container_can_be_lived_with_end_to_end(real_daemon):
     from aiohttp_tiny_mcp import elicit_accept
 
     async def agree(request):
-        return elicit_accept({"confirmed": True, "remember": "any"})
+        return elicit_accept({"confirmed": True})
 
     registry = build(
         Registry("docker", "0.1.0", hub=MemoryHub(), session_store=MemorySessionStore()),
