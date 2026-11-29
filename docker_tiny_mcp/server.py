@@ -35,8 +35,7 @@ INSTRUCTIONS = (
     "created from that image.\n\n"
     "The default policy skips confirmation for reads and read-only commands such as "
     "`ls` and `cat`. It asks before `remove`, `remove_image`, `remove_volume`, `prune`, "
-    "overwriting an image with `commit`, or running a command that can change the container. "
-    "A person who approves an action can save the approval."
+    "overwriting an image with `commit`, or running a command that can change the container."
 )
 
 READS = Hint.READ_ONLY | Hint.IDEMPOTENT

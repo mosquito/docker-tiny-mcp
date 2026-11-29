@@ -365,7 +365,7 @@ assert Policy("changes").asks("write")
 Override the policy for any Docker tool in `[confirm]`. Set a tool to
 `ask` to require approval or to `allow` to skip it. An omitted tool uses the
 global mode. An explicit `exec = ask` also asks before read-only commands.
-Confirmation can reuse a saved approval.
+Every confirmation asks again; set a tool to `allow` to stop the questions.
 
 ```ini
 [confirm]
@@ -378,11 +378,6 @@ Use `--confirm-remove-volume ask` or set
 `DOCKER_TINY_MCP_CONFIRM_REMOVE_VOLUME=ask` to set the same flag. Existing
 `[DEFAULT]` keys named `confirm` still set the global mode.
 
-What was allowed is kept in the session store the package already has, so a
-second worker honours a permission the first one was given. `2026-07-28` keeps
-no session of its own, so the answer is filed under the caller the revision
-states on every request -- otherwise "do not ask again in this session" would
-be forgotten before the next call, which is worse than never offering it.
 `ex.ask` reaches a client through MRTR on `2026-07-28`, a pushed request on
 `2025-11-25` and `2025-06-18`, and the tool call itself on `2025-03-26`. The
 handler says one line and knows none of that.
