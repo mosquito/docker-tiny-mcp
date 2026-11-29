@@ -224,7 +224,12 @@ start a new one.
 | `read` | Read a complete file from a running or stopped container |
 | `write` | Put a file into it, running or not |
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
-| `pull` | Download an image, reporting progress |
+| `pull` | Start an image download and return a task ID |
+
+Use `tasks/get` to check a download or get its result. Use `tasks/cancel` to
+cancel it. Clients without native Tasks can use `mcp_task_get` and
+`mcp_task_cancel`. When `create` downloads an image, it waits for the download
+before it creates the container.
 
 Call `read` with `container` and an absolute `path`. It returns UTF-8 text,
 an image block, or an embedded resource with the binary file. The server

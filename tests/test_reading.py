@@ -45,6 +45,8 @@ async def test_the_server_says_what_it_offers(url):
         "remove_volume",
         "prune",
         "pull",
+        "mcp_task_get",
+        "mcp_task_cancel",
     }
     assert prompts == {"diagnose", "reclaim"}
     assert resources == {"docker://info", "docker://containers", "docker://images"}
@@ -113,7 +115,7 @@ async def test_stdio_prompts_and_server_metadata(docker_url, tmp_path, monkeypat
     assert info["version"] == "9.8.7"
     assert info["websiteUrl"] == "https://github.com/mosquito/docker-tiny-mcp"
     assert [icon["theme"] for icon in info["icons"]] == ["light", "dark"]
-    assert (catalogue["ttlMs"], catalogue["cacheScope"]) == (60_000, "private")
+    assert (catalogue["ttlMs"], catalogue["cacheScope"]) == (0, "private")
     messages = json.loads(result.content[0].text)["messages"]
     assert "Find what is taking space" in messages[0]["content"]["text"]
 

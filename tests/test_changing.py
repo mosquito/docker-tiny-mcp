@@ -12,6 +12,7 @@ from aiohttp_tiny_mcp import (
     elicit_cancel,
     elicit_decline,
 )
+from aiohttp_tiny_mcp.extensions.tasks import TASKS_EXTENSION
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from fake_docker import WORKER
 
@@ -266,23 +267,31 @@ async def test_creating_a_container_is_one_call(url, fake):
     assert fake.created[0]["name"] == "fresh"
 
 
-async def test_pulling_reports_progress_as_it_goes(url, fake):
-    progress = []
-    messages = []
-
-    async def note(frame):
-        if frame.get("method") == "notifications/progress":
-            progress.append(frame["params"]["progress"])
-        if frame.get("method") == "notifications/message":
-            messages.append(frame["params"]["data"])
-
-    async with Client(url, MODERN, log_level="info", on_notification=note) as client:
+async def test_get_the_pull_result_with_a_task_tool(url, fake):
+    legacy = AdapterSet.default().by_version["2025-11-25"]
+    async with Client(url, legacy) as client:
         await client.initialize()
-        result = await client.call_tool("pull", {"image": "redis:7-alpine"})
+        started = await client.call_tool("pull", {"image": "redis:7-alpine"})
+        task_id = started.structured_content["taskId"]
+        result = await client.call_tool("mcp_task_get", {"task_id": task_id, "wait": 5})
 
     assert fake.pulled == ["redis:7-alpine"]
     assert result.content[0].text == "pulled redis:7-alpine (3 layers)"
-    assert progress, "a pull that says nothing looks like a hang"
-    assert progress == sorted(progress), "progress must not go backwards"
-    assert messages[0].startswith("pulling")
-    assert messages[-1].startswith("pulled")
+
+
+async def test_cancel_a_running_pull_task(url, fake):
+    fake.pull_continue.clear()
+    try:
+        async with Client(url, MODERN, extensions={TASKS_EXTENSION: {}}) as client:
+            await client.initialize()
+            started = await client.call_tool("pull", {"image": "redis:7-alpine"})
+            assert started["resultType"] == "task"
+            task_id = {"taskId": started["taskId"]}
+            await asyncio.wait_for(fake.pull_started.wait(), timeout=5)
+            running = await client.request_method("tasks/get", task_id)
+            assert running["status"] == "working"
+            await client.request_method("tasks/cancel", task_id)
+            cancelled = await client.request_method("tasks/get", task_id)
+            assert cancelled["status"] == "cancelled"
+    finally:
+        fake.pull_continue.set()

@@ -185,6 +185,9 @@ class FakeDocker:
         }
         self.executed: list[dict[str, Any]] = []
         self.pulled: list[str] = []
+        self.pull_started = asyncio.Event()
+        self.pull_continue = asyncio.Event()
+        self.pull_continue.set()
         self.written: list[tuple[str, str, bytes]] = []
         self.exec_stdout = b"bin\nboot\netc\n"
         self.exec_stderr = b""
@@ -524,6 +527,10 @@ class FakeDocker:
         self.pulled.append(request.query.get("fromImage", ""))
         response = web.StreamResponse()
         await response.prepare(request)
+        self.pull_started.set()
+        await self.pull_continue.wait()
+        if request.transport is None or request.transport.is_closing():
+            return response
         for layer in ("a1", "b2", "c3"):
             await response.write(
                 json.dumps({"id": layer, "status": "Downloading"}).encode() + b"\n"

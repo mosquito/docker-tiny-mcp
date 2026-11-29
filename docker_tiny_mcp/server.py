@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from aiodocker import Docker
 from aiohttp_tiny_mcp import Hint, Icons, Registry
+from aiohttp_tiny_mcp.extensions.tasks import TASKS_EXTENSION, Tasks
 
 from . import prompts, resources, tools
 from .consent import Policy
@@ -11,6 +12,7 @@ from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .resources import templates
 from .tools.create import fixed_network_create, unprivileged_create
 from .tools.prune import prune_fixed_network
+from .tools.pull import pull_task
 from .tools.read import read, read_unprivileged
 
 INSTRUCTIONS = (
@@ -58,6 +60,8 @@ def build(
     policy = policy or Policy()
     registry.provide_instance(policy)
     registry.provide_instance(create_limits)
+    if TASKS_EXTENSION not in registry.extensions:
+        registry.extension(Tasks())
 
     if unprivileged:
         registry.instructions += (
@@ -184,8 +188,8 @@ def build(
     else:
         registry.tool(tools.prune, annotations=Hint.DESTRUCTIVE, icons=[Icons.BROOM])
     registry.tool(
-        policy.confirmation_for("pull").wrap(tools.pull),
-        streaming=True,
+        policy.confirmation_for("pull").wrap(pull_task),
+        name="pull",
         annotations=Hint.OPEN_WORLD,
         icons=[Icons.DOWNLOAD],
     )
