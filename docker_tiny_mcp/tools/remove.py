@@ -27,7 +27,6 @@ async def remove(args: RemoveRequest, client: Docker, ex: Exchange, policy: Poli
         ex,
         policy,
         "remove",
-        args.container,
         f"Remove container {args.container}? This cannot be undone.",
     ):
         return f"not removed: {refusal(ex)}"

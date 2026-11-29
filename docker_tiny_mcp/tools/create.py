@@ -148,7 +148,7 @@ async def create_container(
     """Create a container after checking deployment restrictions."""
     if args.shm_size is not None and args.shm_size > limits.max_shm_size:
         raise Conflict(f"shm_size exceeds the server limit of {limits.max_shm_size} MiB")
-    if not await confirm(ex, policy, "create", args.image, creation(args)):
+    if not await confirm(ex, policy, "create", creation(args)):
         raise Conflict(f"not created: {refusal(ex)}")
 
     config = configuration(

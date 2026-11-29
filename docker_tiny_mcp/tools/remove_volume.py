@@ -13,7 +13,7 @@ from docker_tiny_mcp.models import VolumeRef
 async def remove_volume(args: VolumeRef, client: Docker, ex: Exchange, policy: Policy) -> str:
     """Remove a named volume and its data. Docker refuses if any container uses it."""
     if not await confirm(
-        ex, policy, "remove_volume", args.name, f"Remove volume {args.name} and all its data?"
+        ex, policy, "remove_volume", f"Remove volume {args.name} and all its data?"
     ):
         return f"not removed: {refusal(ex)}"
     async with clear("removing the volume", subject=args.name):

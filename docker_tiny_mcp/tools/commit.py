@@ -51,7 +51,7 @@ async def commit(args: CommitRequest, client: Docker, ex: Exchange, policy: Poli
     ):
         config = await stopped_config(found, args.container)
         if policy.asks(action):
-            if not await confirm(ex, policy, action, image, prompt):
+            if not await confirm(ex, policy, action, prompt):
                 raise Conflict(f"image not committed: {refusal(ex)}")
             config = await stopped_config(found, args.container)
 

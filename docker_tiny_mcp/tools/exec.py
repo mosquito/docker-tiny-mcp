@@ -40,7 +40,6 @@ async def exec(args: ExecRequest, client: Docker, ex: Exchange, policy: Policy) 
         ex,
         policy,
         "exec",
-        args.container,
         f"Run `{printable}` inside {args.container}?",
         eligible=not only_reads(args.command),
     ):

@@ -27,7 +27,6 @@ async def remove_image(args: ImageRef, client: Docker, ex: Exchange, policy: Pol
         ex,
         policy,
         "remove_image",
-        args.image,
         f"Remove image {args.image}? This cannot be undone.",
     ):
         return f"not removed: {refusal(ex)}"

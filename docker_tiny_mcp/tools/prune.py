@@ -28,7 +28,6 @@ async def prune(args: PruneRequest, client: Docker, ex: Exchange, policy: Policy
         ex,
         policy,
         "prune",
-        args.what,
         f"Remove every unused {args.what.rstrip('s')}? This cannot be undone.",
     ):
         raise Conflict(f"nothing removed: {refusal(ex)}")

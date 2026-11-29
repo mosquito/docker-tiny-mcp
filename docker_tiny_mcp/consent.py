@@ -191,7 +191,7 @@ def refusal(ex: Exchange, key: str = "confirm") -> str:
 
 
 async def confirm(
-    ex: Exchange, policy: Policy, action: str, target: str, text: str, *, eligible: bool = True
+    ex: Exchange, policy: Policy, action: str, text: str, *, eligible: bool = True
 ) -> bool:
     """Apply policy before asking. An accepted form with confirmed=false is still a refusal."""
     if not policy.asks(action, eligible=eligible):
