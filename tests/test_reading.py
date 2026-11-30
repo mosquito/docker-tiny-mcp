@@ -7,6 +7,7 @@ import sys
 
 import pytest
 from aiohttp_tiny_mcp import Client, ClientError, StdioClient
+from aiohttp_tiny_mcp.extensions.skills import SKILLS_EXTENSION
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 
 pytestmark = pytest.mark.asyncio
@@ -49,7 +50,36 @@ async def test_the_server_says_what_it_offers(url):
         "mcp_task_cancel",
     }
     assert prompts == {"diagnose", "reclaim"}
-    assert resources == {"docker://info", "docker://containers", "docker://images"}
+    assert resources == {
+        "docker://info",
+        "docker://containers",
+        "docker://images",
+        "skills://list",
+        "skill://docker-mcp-sandbox",
+    }
+
+
+async def test_sandbox_skill_is_available_through_skills_and_resource_tools(url):
+    async with Client(url, MODERN, extensions={SKILLS_EXTENSION: {}}) as client:
+        await client.initialize()
+        listing = await client.request_method("skills/list")
+        (skill,) = listing["skills"]
+        uri = skill["uri"]
+        assert uri == "skill://docker-mcp-sandbox/SKILL.md"
+        manifest = await client.request_method("skills/get", {"uri": uri})
+        assert manifest["skill"] == skill
+        definition = await client.read_resource(uri)
+        content = definition.contents[0].text
+
+    legacy = AdapterSet.default().by_version["2025-11-25"]
+    async with Client(url + "?resources=tool", legacy) as client:
+        await client.initialize()
+        result = await client.call_tool("mcp_resources_read", {"uri": "skills://list"})
+        (catalogue,) = json.loads(result.content[0].text)["contents"]
+        assert json.loads(catalogue["text"])["skills"][0]["uri"] == uri
+        result = await client.call_tool("mcp_resources_read", {"uri": uri})
+        (definition,) = json.loads(result.content[0].text)["contents"]
+        assert definition["text"] == content
 
 
 async def test_every_tool_says_what_it_is_for(url):

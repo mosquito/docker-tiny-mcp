@@ -8,9 +8,7 @@ license-files = ["LICENSE"]
 readme = "README.md"
 dependencies = [
     "aiodocker>=0.24",
-    # The sessions and the events live in one SQLite file, and the JWT policy
-    # needs PyJWT; the extras bring both.
-    "aiohttp-tiny-mcp[sqlite,jwt]>=0.10.0",
+    "aiohttp-tiny-mcp[sqlite,jwt,skills]>=0.10.0",
     "argclass>=1.0",
 ]
 

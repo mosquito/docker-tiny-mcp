@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from aiodocker import Docker
 from aiohttp_tiny_mcp import Hint, Icons, Registry
+from aiohttp_tiny_mcp.extensions.skills import SKILLS_EXTENSION, Skills
 from aiohttp_tiny_mcp.extensions.tasks import TASKS_EXTENSION, Tasks
 
 from . import prompts, resources, tools
@@ -62,6 +65,9 @@ def build(
     registry.provide_instance(create_limits)
     if TASKS_EXTENSION not in registry.extensions:
         registry.extension(Tasks())
+    if SKILLS_EXTENSION not in registry.extensions:
+        registry.extension(Skills.from_directory(Path(__file__).with_name("skills")))
+        registry.instructions += "\n\nFor sandbox work, read `skill://docker-mcp-sandbox/SKILL.md`."
 
     if unprivileged:
         registry.instructions += (
