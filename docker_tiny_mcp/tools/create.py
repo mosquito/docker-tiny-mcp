@@ -18,7 +18,7 @@ from aiodocker import Docker
 from aiohttp_tiny_mcp import Exchange
 
 from docker_tiny_mcp import daemon
-from docker_tiny_mcp.consent import Policy, confirm, refusal
+from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.errors import Conflict, clear
 from docker_tiny_mcp.events import publish
 from docker_tiny_mcp.models import (
@@ -148,8 +148,8 @@ async def create_container(
     """Create a container after checking deployment restrictions."""
     if args.shm_size is not None and args.shm_size > limits.max_shm_size:
         raise Conflict(f"shm_size exceeds the server limit of {limits.max_shm_size} MiB")
-    if not await confirm(ex, policy, "create", creation(args)):
-        raise Conflict(f"not created: {refusal(ex)}")
+    if reason := await refusal(ex, policy, "create", creation(args)):
+        raise Conflict(f"not created: {reason}")
 
     config = configuration(
         image=args.image,

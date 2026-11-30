@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from aiodocker import Docker
 from aiohttp_tiny_mcp import Hint, Icons, Registry
+from aiohttp_tiny_mcp.extensions.skills import SKILLS_EXTENSION, Skills
 from aiohttp_tiny_mcp.extensions.tasks import TASKS_EXTENSION, Tasks
 
 from . import prompts, resources, tools
@@ -16,7 +19,7 @@ from .tools.pull import pull_task
 from .tools.read import read, read_unprivileged
 
 INSTRUCTIONS = (
-    "Inspect and control Docker. Start with `containers` to find a target. "
+    "Inspect and control Docker. For an existing container, use `containers` to find it. "
     "Read `docker://containers/{name}` for details, and use `logs`, `stats` "
     "and `events` to investigate. Read `docker://info` to identify the daemon.\n\n"
     "Use `read` with a container name and an absolute path to read a complete file. "
@@ -34,10 +37,11 @@ INSTRUCTIONS = (
     "directory, commands, volume names and mount paths, and environment "
     "variable names. Keep secrets out of the file and the container. To use a "
     "saved image, find it in `images` and use `read` on `/AGENTS.md` in a container "
-    "created from that image.\n\n"
+    "created from that image. Use `tag` to give the image another localhost name. "
+    "Use `untag` to remove one of its tags.\n\n"
     "The default policy skips confirmation for reads and read-only commands such as "
     "`ls` and `cat`. It asks before `remove`, `remove_image`, `remove_volume`, `prune`, "
-    "overwriting an image with `commit`, or running a command that can change the container."
+    "`untag`, replacing an image tag, or running a command that can change the container."
 )
 
 READS = Hint.READ_ONLY | Hint.IDEMPOTENT
@@ -62,6 +66,13 @@ def build(
     registry.provide_instance(create_limits)
     if TASKS_EXTENSION not in registry.extensions:
         registry.extension(Tasks())
+    if SKILLS_EXTENSION not in registry.extensions:
+        registry.extension(Skills.from_directory(Path(__file__).with_name("skills")))
+        registry.instructions += (
+            "\n\nFor sandbox work, read `skill://sandbox/SKILL.md`. "
+            "For container diagnosis, read `skill://debug/SKILL.md`. "
+            "To build or reuse a CLI for future tasks, read `skill://toolbox/SKILL.md`."
+        )
 
     if unprivileged:
         registry.instructions += (
@@ -177,6 +188,8 @@ def build(
         icons=[Icons.STOP],
     )
     registry.tool(tools.commit, annotations=Hint.DESTRUCTIVE, icons=[Icons.FLOPPY_DISK])
+    registry.tool(tools.tag, annotations=Hint.DESTRUCTIVE, icons=[Icons.LAYER_GROUP])
+    registry.tool(tools.untag, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     registry.tool(tools.create_volume, annotations=Hint.IDEMPOTENT, icons=[Icons.HARD_DRIVE])
     registry.tool(tools.remove, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     registry.tool(tools.remove_image, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])

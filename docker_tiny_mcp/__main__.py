@@ -93,6 +93,8 @@ class Confirm(argclass.Group):
     start: Confirmation | None = CONFIRM_TOOL
     stats: Confirmation | None = CONFIRM_TOOL
     stop: Confirmation | None = CONFIRM_TOOL
+    tag: Confirmation | None = CONFIRM_TOOL
+    untag: Confirmation | None = CONFIRM_TOOL
     volumes: Confirmation | None = CONFIRM_TOOL
     wait: Confirmation | None = CONFIRM_TOOL
     write: Confirmation | None = CONFIRM_TOOL

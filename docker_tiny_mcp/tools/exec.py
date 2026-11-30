@@ -15,7 +15,7 @@ from aiodocker import Docker
 from aiohttp_tiny_mcp import Exchange
 
 from docker_tiny_mcp import daemon
-from docker_tiny_mcp.consent import Policy, confirm, only_reads, refusal
+from docker_tiny_mcp.consent import Policy, only_reads, refusal
 from docker_tiny_mcp.errors import Conflict
 from docker_tiny_mcp.models import ExecRequest, Executed
 from docker_tiny_mcp.safety import checked_container
@@ -36,7 +36,7 @@ async def exec(args: ExecRequest, client: Docker, ex: Exchange, policy: Policy) 
     """
     found = await daemon.find(client, args.container)
     printable = " ".join(args.command)
-    if not await confirm(
+    if reason := await refusal(
         ex,
         policy,
         "exec",
@@ -48,7 +48,7 @@ async def exec(args: ExecRequest, client: Docker, ex: Exchange, policy: Policy) 
             command=printable,
             exit_code=-1,
             stdout="",
-            stderr=f"not run: {refusal(ex)}",
+            stderr=f"not run: {reason}",
         )
 
     state = await daemon.state_of(found)

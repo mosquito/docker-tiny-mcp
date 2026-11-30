@@ -146,6 +146,21 @@ async def test_a_refusal_removes_nothing(url, fake, reply, expected):
     assert fake.removed == []
 
 
+@pytest.mark.parametrize("adapter", EVERY_REVISION, ids=lambda a: a.version)
+async def test_a_decline_is_reported_on_every_revision(url, fake, adapter):
+    """A pushed answer does not set the exchange action, so read it from the answer."""
+
+    async def answer(request):
+        return elicit_decline()
+
+    async with Client(url, adapter, on_ask=answer) as client:
+        await client.initialize()
+        result = await client.call_tool("remove", {"container": "worker"})
+
+    assert result.content[0].text == "not removed: decline"
+    assert fake.removed == []
+
+
 async def test_remove_volume_asks_and_preserves_volumes_in_use(url, fake):
     async def deny(request):
         return elicit_decline()
@@ -180,7 +195,7 @@ async def test_saying_no_inside_an_accepted_form_removes_nothing(url, fake):
         await client.initialize()
         result = await client.call_tool("remove", {"container": "worker"})
 
-    assert "not removed" in result.content[0].text
+    assert result.content[0].text == "not removed: decline"
     assert fake.removed == []
 
 
@@ -295,3 +310,21 @@ async def test_cancel_a_running_pull_task(url, fake):
             assert cancelled["status"] == "cancelled"
     finally:
         fake.pull_continue.set()
+
+
+async def test_tag_refusal_keeps_the_original_names(url, fake):
+    async def deny(request):
+        return elicit_decline()
+
+    async with Client(url, MODERN, on_ask=deny) as client:
+        await client.initialize()
+        for label in ("tool:v1", "tool:v2"):
+            await client.call_tool(
+                "commit", {"container": "worker", "image": label, "description": "Work tool"}
+            )
+        args = {"image": "tool:v1", "target": "tool:latest"}
+        assert not (await client.call_tool("tag", args)).is_error
+        replaced = await client.call_tool("tag", {**args, "image": "tool:v2", "overwrite": True})
+        removed = await client.call_tool("untag", {"image": "tool:latest"})
+        assert replaced.is_error and removed.is_error
+        assert fake.find_image("localhost/tool:latest") is fake.find_image("localhost/tool:v1")

@@ -14,12 +14,22 @@ from inspect import Parameter, signature
 from typing import Any, get_type_hints
 
 from aiohttp_tiny_mcp import Exchange, elicit
+from aiohttp_tiny_mcp.protocol.core import AnswerAction
 from pydantic import BaseModel
 
 from .errors import Conflict
 
 DESTROYS = frozenset(
-    {"exec", "overwrite_image", "prune", "remove", "remove_image", "remove_volume"}
+    {
+        "exec",
+        "overwrite_image",
+        "overwrite_tag",
+        "untag",
+        "prune",
+        "remove",
+        "remove_image",
+        "remove_volume",
+    }
 )
 LEVELS = ("never", "destructive", "changes")
 
@@ -51,8 +61,8 @@ class Confirmation(Enum):
             name = confirmation_exchange.call.target or guarded.__name__
             subject = title or f"Run {name}"
             question = f"{subject} for {target}?" if target else f"{subject}?"
-            if not await ask_for_confirmation(confirmation_exchange, question):
-                raise Conflict(f"not run: {refusal(confirmation_exchange)}")
+            if reason := await ask_refusal(confirmation_exchange, question):
+                raise Conflict(f"not run: {reason}")
             return await handler(args, **deps)
 
         # The registry uses the signature to inject dependencies and build tool schemas.
@@ -80,7 +90,7 @@ class Policy:
         return self.overrides.get(name, Confirmation.ALLOW)
 
     def asks(self, action: str, *, eligible: bool = True) -> bool:
-        tool = "commit" if action == "overwrite_image" else action
+        tool = {"overwrite_image": "commit", "overwrite_tag": "tag"}.get(action, action)
         if (override := self.overrides.get(tool)) is not None:
             return override is Confirmation.ASK
         if not eligible or self.level == "never":
@@ -184,24 +194,25 @@ def only_reads(command: list[str]) -> bool:
     return not any(argument in forbidden for argument in command[1:])
 
 
-def refusal(ex: Exchange, key: str = "confirm") -> str:
-    """Distinguish an explicit decline from a cancelled confirmation."""
-    action = ex.action(key)
-    return action.value if action is not None else "unanswered"
-
-
-async def confirm(
+async def refusal(
     ex: Exchange, policy: Policy, action: str, text: str, *, eligible: bool = True
-) -> bool:
-    """Apply policy before asking. An accepted form with confirmed=false is still a refusal."""
+) -> str | None:
+    """Apply policy, then ask. Return None when the action can run, or the reason for refusal."""
     if not policy.asks(action, eligible=eligible):
-        return True
-    return await ask_for_confirmation(ex, text)
+        return None
+    return await ask_refusal(ex, text)
 
 
-async def ask_for_confirmation(ex: Exchange, text: str) -> bool:
+async def ask_refusal(ex: Exchange, text: str) -> str | None:
+    """Ask for confirmation. Return None after a yes, or "decline" or "cancel".
+
+    Read the action from the answer. Pushed answers do not set `ex.action`. An accepted form
+    with confirmed=false is a decline.
+    """
     answer = await ex.ask("confirm", question(text))
-    return bool(answer.accepted and answer.get("confirmed"))
+    if answer.accepted:
+        return None if answer.get("confirmed") else AnswerAction.DECLINE.value
+    return answer.action.value
 
 
 __all__ = [
@@ -211,7 +222,6 @@ __all__ = [
     "LEVELS",
     "Policy",
     "READING",
-    "confirm",
     "only_reads",
     "question",
     "refusal",

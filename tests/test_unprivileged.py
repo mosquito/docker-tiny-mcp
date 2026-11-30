@@ -644,3 +644,31 @@ async def test_assemble_passes_restrictions_to_registry(tmp_path, docker_url, un
     finally:
         await client.close()
         await storage.close()
+
+
+@pytest.mark.parametrize("settings", [{}, {"unprivileged": True}], indirect=True)
+async def test_local_tag_lifecycle(url, fake):
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        for tag in ("tool:v1", "tool:v2"):
+            result = await client.call_tool(
+                "commit", {"container": "worker", "image": tag, "description": "Work tool"}
+            )
+            assert not result.is_error
+        args = {"image": "tool:v1", "target": "tool:latest"}
+        for _ in range(2):
+            assert not (await client.call_tool("tag", args)).is_error
+        assert fake.find_image("localhost/tool:latest") is fake.find_image("localhost/tool:v1")
+
+        args["image"] = "tool:v2"
+        assert (await client.call_tool("tag", args)).is_error
+        assert not (await client.call_tool("tag", {**args, "overwrite": True})).is_error
+        assert fake.find_image("localhost/tool:latest") is fake.find_image("localhost/tool:v2")
+        assert not (await client.call_tool("untag", {"image": "tool:latest"})).is_error
+        assert fake.find_image("localhost/tool:latest") is None
+        last = await client.call_tool("untag", {"image": "tool:v2"})
+        assert last.is_error and "last tag" in last.content[0].text
+        assert fake.find_image("localhost/tool:v2")
+        for bad in ("example.org/tool:v1", "localhost/tool:v1", "tool"):
+            assert (await client.call_tool("tag", {**args, "target": bad})).is_error
+            assert (await client.call_tool("untag", {"image": bad})).is_error

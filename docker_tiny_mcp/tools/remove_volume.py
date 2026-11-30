@@ -5,17 +5,17 @@ from __future__ import annotations
 from aiodocker import Docker
 from aiohttp_tiny_mcp import Exchange
 
-from docker_tiny_mcp.consent import Policy, confirm, refusal
+from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.errors import clear
 from docker_tiny_mcp.models import VolumeRef
 
 
 async def remove_volume(args: VolumeRef, client: Docker, ex: Exchange, policy: Policy) -> str:
     """Remove a named volume and its data. Docker refuses if any container uses it."""
-    if not await confirm(
+    if reason := await refusal(
         ex, policy, "remove_volume", f"Remove volume {args.name} and all its data?"
     ):
-        return f"not removed: {refusal(ex)}"
+        return f"not removed: {reason}"
     async with clear("removing the volume", subject=args.name):
         volume = await client.volumes.get(args.name)
         await volume.delete()

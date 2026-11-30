@@ -5,7 +5,7 @@ from __future__ import annotations
 from aiodocker import Docker
 from aiohttp_tiny_mcp import Exchange
 
-from docker_tiny_mcp.consent import Policy, confirm, refusal
+from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.errors import Conflict, clear
 from docker_tiny_mcp.models import CreatedVolume, CreateVolumeRequest
 
@@ -18,8 +18,8 @@ async def create_volume(
     The volume uses the local driver without mount options. A volume with
     the same name can be reused if its description and settings match.
     """
-    if not await confirm(ex, policy, "create_volume", f"Create volume {args.name}?"):
-        raise Conflict(f"volume not created: {refusal(ex)}")
+    if reason := await refusal(ex, policy, "create_volume", f"Create volume {args.name}?"):
+        raise Conflict(f"volume not created: {reason}")
 
     labels = {"description": args.description}
     async with clear("creating the volume", subject=args.name):

@@ -8,6 +8,7 @@ age and leaves the caller to work out whether removing it breaks anything.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
+from fnmatch import fnmatchcase
 from typing import Any
 
 from aiodocker import Docker
@@ -61,8 +62,12 @@ async def images(args: ImageFilter, client: Docker) -> Images:
     users = holders(await daemon.containers(client, all=True))
     listed = [image_of(raw, users) for raw in found]
     if args.reference:
-        wanted = args.reference.strip("*").lower()
-        listed = [item for item in listed if any(wanted in tag.lower() for tag in item.tags)]
+        pattern = args.reference.lower()
+        if "*" not in pattern:
+            pattern = f"*{pattern}*"
+        listed = [
+            item for item in listed if any(fnmatchcase(tag.lower(), pattern) for tag in item.tags)
+        ]
     if args.unused:
         listed = [item for item in listed if not item.used_by]
     return Images(

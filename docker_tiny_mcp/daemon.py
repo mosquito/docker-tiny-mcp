@@ -97,3 +97,22 @@ async def reserve(store: SessionStore, kind: str, name: str) -> AsyncIterator[No
     finally:
         if release and monotonic() < expires:
             await store.delete(key)
+
+
+@asynccontextmanager
+async def image_tag(
+    client: Docker, store: SessionStore, name: str
+) -> AsyncIterator[dict[str, Any] | None]:
+    """Reserve the tag and the image that can lose that tag."""
+    async with reserve(store, "image tag", name), clear("checking the image tag", subject=name):
+        try:
+            image = await client.images.inspect(name)
+        except DockerError as error:
+            if error.status != 404:
+                raise
+            image = None
+        if image is None:
+            yield None
+            return
+        async with reserve(store, "image", image["Id"]):
+            yield await client.images.inspect(name)

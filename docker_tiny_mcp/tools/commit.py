@@ -6,11 +6,10 @@ from typing import Any
 
 from aiodocker import Docker
 from aiodocker.containers import DockerContainer
-from aiodocker.exceptions import DockerError
 from aiohttp_tiny_mcp import Exchange
 
 from docker_tiny_mcp import daemon
-from docker_tiny_mcp.consent import Policy, confirm, refusal
+from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.errors import Conflict, clear
 from docker_tiny_mcp.events import publish
 from docker_tiny_mcp.models import CommitRequest, Committed
@@ -45,27 +44,17 @@ async def commit(args: CommitRequest, client: Docker, ex: Exchange, policy: Poli
         prompt += " This can replace the existing tag."
 
     store = ex.registry.session_store
+    if policy.asks(action):
+        await stopped_config(found, args.container)
+        if reason := await refusal(ex, policy, action, prompt):
+            raise Conflict(f"image not committed: {reason}")
     async with (
-        daemon.reserve(store, "image tag", image),
+        daemon.image_tag(client, store, image) as previous,
         daemon.reserve(store, "container", found.id),
     ):
         config = await stopped_config(found, args.container)
-        if policy.asks(action):
-            if not await confirm(ex, policy, action, prompt):
-                raise Conflict(f"image not committed: {refusal(ex)}")
-            config = await stopped_config(found, args.container)
-
-        if not args.overwrite:
-            async with clear("checking the image tag", subject=image):
-                try:
-                    await client.images.inspect(image)
-                except DockerError as error:
-                    if error.status != 404:
-                        raise
-                else:
-                    raise Conflict(
-                        f"image {image} already exists. Set overwrite=true to replace it."
-                    )
+        if previous and not args.overwrite:
+            raise Conflict(f"image {image} already exists. Set overwrite=true to replace it.")
         async with clear("committing the container", subject=args.container):
             config["Labels"] = {**(config.get("Labels") or {}), "description": args.description}
             result = await found.commit(repository=repository, tag=tag, config=config, pause=False)

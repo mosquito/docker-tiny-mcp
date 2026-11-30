@@ -241,6 +241,7 @@ class FakeDocker:
         app.router.add_get("/{api:v[0-9.]+}/images/{name:.+}/json", self.inspect_image)
         app.router.add_post("/{api:v[0-9.]+}/images/create", self.pull)
         app.router.add_post("/{api:v[0-9.]+}/images/prune", self.prune_images)
+        app.router.add_post("/{api:v[0-9.]+}/images/{name:.+}/tag", self.tag_image)
         app.router.add_delete("/{api:v[0-9.]+}/images/{name:.+}", self.remove_image)
         app.router.add_get("/{api:v[0-9.]+}/networks", self.list_networks)
         app.router.add_post("/{api:v[0-9.]+}/networks/prune", self.prune_networks)
@@ -515,9 +516,24 @@ class FakeDocker:
         self.image_files[identity] = dict(self.files.get(source, {}))
         return web.json_response({"Id": identity}, status=201)
 
+    async def tag_image(self, request: web.Request) -> web.Response:
+        image = self.find_image(request.match_info["name"])
+        if image is None:
+            raise web.HTTPNotFound()
+        target = f"{request.query['repo']}:{request.query['tag']}"
+        previous = self.find_image(target)
+        if previous:
+            previous["RepoTags"].remove(target)
+        image["RepoTags"].append(target)
+        return web.Response(status=201)
+
     async def remove_image(self, request: web.Request) -> web.Response:
         name = request.match_info["name"]
         self.removed_images.append(name)
+        image = self.find_image(name)
+        if image and name in image["RepoTags"] and len(image["RepoTags"]) > 1:
+            image["RepoTags"].remove(name)
+            return web.json_response([{"Untagged": name}])
         self.images = [
             raw for raw in self.images if name not in [*(raw.get("RepoTags") or []), raw["Id"]]
         ]

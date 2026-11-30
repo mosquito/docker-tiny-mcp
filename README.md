@@ -60,6 +60,10 @@ For stdio, use `--stdio-resources tool` for resource tools and
 `--stdio-prompts tool` for prompt tools. Use `--stdio-prompts resource` to
 add prompts to the resource catalogue.
 
+Read `skill://sandbox/SKILL.md` to share work files, `skill://debug/SKILL.md`
+to diagnose a container, or `skill://toolbox/SKILL.md` to build and reuse a CLI.
+Find the skills with `skills/list` or read the `skills://list` resource.
+
 ## Unprivileged mode
 
 Enable runtime checks for host access with `--unprivileged`:
@@ -218,6 +222,7 @@ start a new one.
 | `create_volume` | Create a local named volume with a description shown by `volumes` |
 | `remove_volume` | Remove one volume and its data after confirmation. Docker refuses if a container uses it |
 | `commit` | Save a stopped container as a `localhost/` image with a description |
+| `tag`, `untag` | Add or remove a tag on a prepared local image |
 | `start`, `stop`, `restart` | The obvious things, reporting the state that followed |
 | `wait` | Hold until it is running, stopped, or healthy |
 | `exec` | Run a command inside it -- **asks unless the command only reads** |
@@ -257,6 +262,12 @@ description. The image appears in `images` as `localhost/dev-env:v1`. Set
 `overwrite=true` to replace an existing tag. Read `/AGENTS.md` from a new
 container before using the image. The image keeps environment values and files
 that may contain credentials. Mounted volume data is excluded.
+
+Use `tag({"image":"dev-env:v1","target":"dev-env:latest"})` to give the same
+image ID a second name. Both arguments use the `repository:tag` format.
+The server adds `localhost/`. Set `overwrite=true` to move an existing tag.
+Use `untag({"image":"dev-env:latest"})` to remove that name. Use
+`remove_image` when you intend to delete the last tag and its image.
 
 The shared SQLite state file coordinates concurrent MCP operations on the same
 container or image tag. A reservation can last up to one hour after a timeout
@@ -356,7 +367,7 @@ uv run docker-tiny-mcp --confirm changes    # also asks before create, write and
 
 Under the default, `create` and `write` do not interrupt: creating is undone
 by removing, and a file written into a container goes away with it. `remove`,
-`remove_image`, `remove_volume`, `prune` and a command that is not merely reading do:
+`remove_image`, `remove_volume`, `untag`, `prune`, tag replacement and a command that is not merely reading do:
 
 <!-- name: async test_readme_consent -->
 ```python

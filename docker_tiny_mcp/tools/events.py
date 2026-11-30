@@ -57,9 +57,16 @@ async def events(args: EventFilter, client: Docker) -> Events:
     say. Ask for a wider `seconds` if nothing comes back.
     """
     now = epoch()
-    listed = [event_of(raw) for raw in await history(client, now - args.seconds, now)]
-    if args.container:
-        wanted = args.container.lower()
-        listed = [item for item in listed if wanted in item.subject.lower()]
+    listed = []
+    for raw in await history(client, now - args.seconds, now):
+        event = event_of(raw)
+        if args.container:
+            name = args.container.removeprefix("/")
+            actor_id = str((raw.get("Actor") or {}).get("ID") or "")
+            if event.kind != "container" or not name:
+                continue
+            if event.subject != name and not actor_id.startswith(name):
+                continue
+        listed.append(event)
     kept = listed[-args.limit :]
     return Events(events=kept, shown=len(kept), total=len(listed))
