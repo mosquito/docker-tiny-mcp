@@ -19,7 +19,7 @@ from .tools.pull import pull_task
 from .tools.read import read, read_unprivileged
 
 INSTRUCTIONS = (
-    "Inspect and control Docker. Start with `containers` to find a target. "
+    "Inspect and control Docker. For an existing container, use `containers` to find it. "
     "Read `docker://containers/{name}` for details, and use `logs`, `stats` "
     "and `events` to investigate. Read `docker://info` to identify the daemon.\n\n"
     "Use `read` with a container name and an absolute path to read a complete file. "
@@ -70,7 +70,8 @@ def build(
         registry.extension(Skills.from_directory(Path(__file__).with_name("skills")))
         registry.instructions += (
             "\n\nFor sandbox work, read `skill://sandbox/SKILL.md`. "
-            "For container diagnosis, read `skill://debug/SKILL.md`."
+            "For container diagnosis, read `skill://debug/SKILL.md`. "
+            "To build or reuse a CLI for future tasks, read `skill://toolbox/SKILL.md`."
         )
 
     if unprivileged:

@@ -9,67 +9,50 @@ Use Docker MCP for all sandbox work.
 
 ## Select a work volume and images
 
-1. Start each session with `volumes({})` to list all volumes. Read their names
-   and descriptions. Reuse the volume for the same work when you find it.
-2. Use one named volume for the work. Keep inputs and outputs there so that
-   other containers and later sessions can use them. If you need a new
-   volume, call `create_volume`. In `description`, state the purpose of the
-   volume and which files it will hold.
-3. Call `images` with `reference` set to `localhost/*` before you select an
-   image. Check the descriptions for prepared tools. Read `/AGENTS.md` in the
-   container if the image provides it.
+1. Start each session with `volumes({})`. Read all names and descriptions.
+   Reuse a volume when its purpose matches this work. Check `used_by` before
+   writing to it. Other containers can still be using its files.
+2. If you need a new volume, call `create_volume`. Give it a name for this
+   project and a description that states its purpose and expected files.
+   For example, use "Store source CSV files and monthly sales reports for
+   the finance team". If the name belongs to different work, choose another.
+3. Call `images` with `reference: "localhost/*"`. Select a tag that starts
+   with `localhost/` and read the image description. For a prepared image,
+   read `/AGENTS.md` from a container before running its tool. You can create
+   it with `start: false` to read the guide first. For a missing capability
+   that will be useful again, follow `skill://toolbox/SKILL.md`.
 
 ## Share files between containers
 
-Several containers on the same Docker daemon can mount the same named volume
-at the same time. Each container can use a different image. They see the same
-files under the mount path.
+Several containers on the same Docker daemon can mount one named volume at
+the same time, even when they use different images. Use the mount path in
+each tool's guide. If you control both tools, use `/work` in both. A file
+written to `/out/report.csv` by a producer that mounts the volume at `/out`
+is visible as `/work/report.csv` to a reader that mounts it at `/work`.
 
-In each `create` call, use the same volume name in `volumes`. Mount it at
-`/work` and set `workdir` to `/work` so that the paths stay the same in
-each container. Use `:rw` for a container that writes files. Use `:ro`
-for a container that only reads these files.
-
-For example, use `report-work` as the volume. If it does not exist, call
-`create_volume` with
-`{"name": "report-work", "description": "Store CSV inputs and outputs for the monthly sales report"}`.
-Replace `WRITER_IMAGE` and `READER_IMAGE` with the image tags you selected.
-Create the writer with these arguments.
+For example, two selected images that support `sleep infinity` can use the
+following `create` calls. Replace the image tags and volume name with the ones
+you selected. Docker assigns a container name to each call.
 
 ```json
-{
-  "image": "WRITER_IMAGE",
-  "name": "report-build",
-  "volumes": ["report-work:/work:rw"],
-  "workdir": "/work"
-}
+{"image":"WRITER_IMAGE","command":["sleep","infinity"],"volumes":["report-work:/work:rw"],"workdir":"/work"}
 ```
-
-Create the reader with these arguments. It can run while the writer runs.
 
 ```json
-{
-  "image": "READER_IMAGE",
-  "name": "report-check",
-  "volumes": ["report-work:/work:ro"],
-  "workdir": "/work"
-}
+{"image":"READER_IMAGE","command":["sleep","infinity"],"volumes":["report-work:/work:ro"],"workdir":"/work"}
 ```
 
-Call `write` with
-`{"container": "report-build", "path": "/work/result.txt", "content": "ready"}`.
-Then call `read` with
-`{"container": "report-check", "path": "/work/result.txt"}`.
-The reader gets `ready` from the same file. For real work, run the required
-tools with `exec` in running containers. Write their outputs under `/work`.
+Keep the returned container IDs. Before `exec`, check that `create.state` is
+`running`. If the command exited, check its logs and select a startup command
+supported by that image. Write inputs and outputs on the volume. Use a fresh
+output path for each run unless the user wants to replace a file.
 
-When containers write at the same time, give each writer a separate output
-path. Wait for the writer to finish the file before you read it. If a file
-is missing, check the volume name and mount path in both containers. If
-access fails, use `skill://debug/SKILL.md` to check permissions.
+For example, call `write` on the writer ID with a fresh path such as
+`/work/report-RUN_ID.csv` and content `month,total\nJune,42\n`. Replace
+`RUN_ID` with an identifier for this run. Call `read` on the reader ID with
+the same path to get the CSV. Give concurrent writers separate output paths
+and wait for each writer to finish its file before reading it.
 
-## Keep the files and remove the containers
-
-Stop and remove the temporary containers that you created. Keep the named
-volume. Record its name and the paths to the outputs. In a later session,
-mount the same volume in a new container to use the files again.
+Stop running temporary containers and remove the containers you created by
+ID. Keep the named volume. Record its name and the output paths so a later
+session can mount it and use the files again.

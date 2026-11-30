@@ -59,10 +59,11 @@ async def test_the_server_says_what_it_offers(url):
         "skills://list",
         "skill://debug",
         "skill://sandbox",
+        "skill://toolbox",
     }
 
 
-@pytest.mark.parametrize("name", ["debug", "sandbox"])
+@pytest.mark.parametrize("name", ["debug", "sandbox", "toolbox"])
 async def test_skill_is_available_through_skills_and_resource_tools(url, name):
     uri = f"skill://{name}/SKILL.md"
     async with Client(url, MODERN, extensions={SKILLS_EXTENSION: {}}) as client:

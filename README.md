@@ -60,9 +60,9 @@ For stdio, use `--stdio-resources tool` for resource tools and
 `--stdio-prompts tool` for prompt tools. Use `--stdio-prompts resource` to
 add prompts to the resource catalogue.
 
-Read `skill://sandbox/SKILL.md` for sandbox work or `skill://debug/SKILL.md`
-for container diagnosis. Find the skills with `skills/list` or read the
-`skills://list` resource.
+Read `skill://sandbox/SKILL.md` to share work files, `skill://debug/SKILL.md`
+to diagnose a container, or `skill://toolbox/SKILL.md` to build and reuse a CLI.
+Find the skills with `skills/list` or read the `skills://list` resource.
 
 ## Unprivileged mode
 
