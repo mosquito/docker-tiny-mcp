@@ -67,7 +67,7 @@ def build(
         registry.extension(Tasks())
     if SKILLS_EXTENSION not in registry.extensions:
         registry.extension(Skills.from_directory(Path(__file__).with_name("skills")))
-        registry.instructions += "\n\nFor sandbox work, read `skill://docker-mcp-sandbox/SKILL.md`."
+        registry.instructions += "\n\nFor sandbox work, read `skill://sandbox/SKILL.md`."
 
     if unprivileged:
         registry.instructions += (

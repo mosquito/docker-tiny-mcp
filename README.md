@@ -60,7 +60,7 @@ For stdio, use `--stdio-resources tool` for resource tools and
 `--stdio-prompts tool` for prompt tools. Use `--stdio-prompts resource` to
 add prompts to the resource catalogue.
 
-Read `skill://docker-mcp-sandbox/SKILL.md` for the sandbox procedure. Find the
+Read `skill://sandbox/SKILL.md` for the sandbox procedure. Find the
 skill with `skills/list` or read the `skills://list` resource.
 
 ## Unprivileged mode

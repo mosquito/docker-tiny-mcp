@@ -55,7 +55,7 @@ async def test_the_server_says_what_it_offers(url):
         "docker://containers",
         "docker://images",
         "skills://list",
-        "skill://docker-mcp-sandbox",
+        "skill://sandbox",
     }
 
 
@@ -65,7 +65,7 @@ async def test_sandbox_skill_is_available_through_skills_and_resource_tools(url)
         listing = await client.request_method("skills/list")
         (skill,) = listing["skills"]
         uri = skill["uri"]
-        assert uri == "skill://docker-mcp-sandbox/SKILL.md"
+        assert uri == "skill://sandbox/SKILL.md"
         manifest = await client.request_method("skills/get", {"uri": uri})
         assert manifest["skill"] == skill
         definition = await client.read_resource(uri)

@@ -1,9 +1,9 @@
 ---
-name: docker-mcp-sandbox
+name: sandbox
 description: Use Docker MCP for sandbox work. Use prepared images, keep files on named volumes, and remove temporary containers.
 ---
 
-# Docker MCP sandbox
+# Sandbox
 
 Use Docker MCP for all sandbox work.
 
