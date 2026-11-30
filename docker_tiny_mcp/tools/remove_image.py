@@ -10,7 +10,7 @@ from __future__ import annotations
 from aiodocker import Docker
 from aiohttp_tiny_mcp import Exchange
 
-from docker_tiny_mcp.consent import Policy, confirm, refusal
+from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.errors import clear
 from docker_tiny_mcp.events import publish
 from docker_tiny_mcp.models import ImageRef
@@ -23,13 +23,13 @@ async def remove_image(args: ImageRef, client: Docker, ex: Exchange, policy: Pol
     `force` is set, and forcing it leaves that container unable to start
     again.
     """
-    if not await confirm(
+    if reason := await refusal(
         ex,
         policy,
         "remove_image",
         f"Remove image {args.image}? This cannot be undone.",
     ):
-        return f"not removed: {refusal(ex)}"
+        return f"not removed: {reason}"
     async with clear("removing the image", subject=args.image):
         removed = await client.images.delete(args.image, force=args.force)
     await publish(ex.registry, "docker://images")

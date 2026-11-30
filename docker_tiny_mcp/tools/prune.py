@@ -10,7 +10,7 @@ from __future__ import annotations
 from aiodocker import Docker
 from aiohttp_tiny_mcp import Exchange
 
-from docker_tiny_mcp.consent import Policy, confirm, refusal
+from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.errors import Conflict, clear
 from docker_tiny_mcp.events import publish
 from docker_tiny_mcp.models import FixedNetworkPruneRequest, Pruned, PruneRequest
@@ -24,13 +24,13 @@ async def prune(args: PruneRequest, client: Docker, ex: Exchange, policy: Policy
     images, unattached volumes and empty networks are each a separate call.
     """
     filters = {"dangling": ["true"]} if args.what == "images" and args.dangling_only else None
-    if not await confirm(
+    if reason := await refusal(
         ex,
         policy,
         "prune",
         f"Remove every unused {args.what.rstrip('s')}? This cannot be undone.",
     ):
-        raise Conflict(f"nothing removed: {refusal(ex)}")
+        raise Conflict(f"nothing removed: {reason}")
     kinds = {
         "containers": client.containers,
         "images": client.images,

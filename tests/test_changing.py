@@ -146,6 +146,21 @@ async def test_a_refusal_removes_nothing(url, fake, reply, expected):
     assert fake.removed == []
 
 
+@pytest.mark.parametrize("adapter", EVERY_REVISION, ids=lambda a: a.version)
+async def test_a_decline_is_reported_on_every_revision(url, fake, adapter):
+    """A pushed answer does not set the exchange action, so read it from the answer."""
+
+    async def answer(request):
+        return elicit_decline()
+
+    async with Client(url, adapter, on_ask=answer) as client:
+        await client.initialize()
+        result = await client.call_tool("remove", {"container": "worker"})
+
+    assert result.content[0].text == "not removed: decline"
+    assert fake.removed == []
+
+
 async def test_remove_volume_asks_and_preserves_volumes_in_use(url, fake):
     async def deny(request):
         return elicit_decline()
@@ -180,7 +195,7 @@ async def test_saying_no_inside_an_accepted_form_removes_nothing(url, fake):
         await client.initialize()
         result = await client.call_tool("remove", {"container": "worker"})
 
-    assert "not removed" in result.content[0].text
+    assert result.content[0].text == "not removed: decline"
     assert fake.removed == []
 
 

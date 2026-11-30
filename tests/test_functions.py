@@ -201,7 +201,7 @@ async def test_a_refusal_leaves_it_alone(client, fake):
 async def test_an_accepted_form_that_says_no_leaves_it_alone(client, fake):
     ex = FakeExchange(answers={"confirm": {"confirmed": False}})
     result = await tools.remove(RemoveRequest(container="worker"), client, ex, DEFAULT)
-    assert result.startswith("not removed")
+    assert result == "not removed: decline"
     assert fake.removed == []
 
 

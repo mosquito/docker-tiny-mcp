@@ -17,7 +17,7 @@ from aiodocker.containers import DockerContainer
 from aiohttp_tiny_mcp import Exchange
 
 from docker_tiny_mcp import daemon
-from docker_tiny_mcp.consent import Policy, confirm, refusal
+from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.errors import Conflict, clear
 from docker_tiny_mcp.models import WriteRequest, Written
 from docker_tiny_mcp.safety import checked_container
@@ -50,14 +50,14 @@ async def write(args: WriteRequest, client: Docker, ex: Exchange, policy: Policy
     replacing it.
     """
     found = await daemon.find(client, args.container)
-    if not await confirm(
+    if reason := await refusal(
         ex,
         policy,
         "write",
         f"Write {len(args.content)} bytes to {args.path} inside {args.container}? "
         "Whatever is there now is replaced.",
     ):
-        raise Conflict(f"not written: {refusal(ex)}")
+        raise Conflict(f"not written: {reason}")
     content = args.content.encode("utf-8")
     async with daemon.reserve(ex.registry.session_store, "container", found.id):
         await write_file(found, args.path, content, int(args.mode, 8))

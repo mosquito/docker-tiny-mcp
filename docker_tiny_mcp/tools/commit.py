@@ -10,7 +10,7 @@ from aiodocker.exceptions import DockerError
 from aiohttp_tiny_mcp import Exchange
 
 from docker_tiny_mcp import daemon
-from docker_tiny_mcp.consent import Policy, confirm, refusal
+from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.errors import Conflict, clear
 from docker_tiny_mcp.events import publish
 from docker_tiny_mcp.models import CommitRequest, Committed
@@ -51,8 +51,8 @@ async def commit(args: CommitRequest, client: Docker, ex: Exchange, policy: Poli
     ):
         config = await stopped_config(found, args.container)
         if policy.asks(action):
-            if not await confirm(ex, policy, action, prompt):
-                raise Conflict(f"image not committed: {refusal(ex)}")
+            if reason := await refusal(ex, policy, action, prompt):
+                raise Conflict(f"image not committed: {reason}")
             config = await stopped_config(found, args.container)
 
         if not args.overwrite:

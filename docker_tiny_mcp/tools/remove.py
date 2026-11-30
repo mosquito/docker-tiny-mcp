@@ -11,7 +11,7 @@ from aiodocker import Docker
 from aiohttp_tiny_mcp import Exchange
 
 from docker_tiny_mcp import daemon
-from docker_tiny_mcp.consent import Policy, confirm, refusal
+from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.events import publish
 from docker_tiny_mcp.models import RemoveRequest
 
@@ -23,13 +23,13 @@ async def remove(args: RemoveRequest, client: Docker, ex: Exchange, policy: Poli
     container is not removed by accident.
     """
     found = await daemon.find(client, args.container)
-    if not await confirm(
+    if reason := await refusal(
         ex,
         policy,
         "remove",
         f"Remove container {args.container}? This cannot be undone.",
     ):
-        return f"not removed: {refusal(ex)}"
+        return f"not removed: {reason}"
     await found.delete(force=args.force, v=args.volumes)
     await publish(ex.registry, "docker://containers")
     return f"removed {args.container}"
