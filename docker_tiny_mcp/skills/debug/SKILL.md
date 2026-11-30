@@ -1,25 +1,59 @@
 ---
 name: debug
-description: Diagnose container failures, restarts, network connections, and volume permissions with Docker MCP.
+description: Use Docker MCP to reproduce a container failure, test its cause, and verify a fix.
 ---
 
-# Debug containers
+# Debug with Docker MCP
 
-Collect evidence before you change the container.
+Identify the action that fails and the result that should follow. Use that
+result as the success criterion. Collect evidence before a restart or change.
 
-1. Read `docker://info` to identify the Docker daemon. Call `containers` with `all` set to `true` to find running and stopped containers.
-2. Read `docker://containers/{name}` for the target. Check its state, exit code, health, restart count, and error.
-3. Call `logs` for the last 50 lines. Use `stream` or `contains` to find relevant entries. Pass the returned `cursor` as `since` to read new lines.
-4. Call `events` with the same container name. Compare the times of start, stop, and failure events with the times in the logs.
+## Find the failure
 
-## Check the symptom
+1. Call `containers` with `all: true`. Use `name` to narrow the list when
+   you know the name. Select the target by its exact name or ID.
+2. Read `docker://containers/{name}`. Use `mcp_resources_read` if the client
+   uses resource tools. Record the state, health, exit code, and restart count.
+3. Call `logs` with the target and `lines: 50`. Save its `cursor` if one is
+   present. If the failure involves a stop or restart, call `events` for the
+   same container. Increase `seconds` if the failure is outside the result.
+   Match the event time to the log entries.
 
-- **Startup or restart.** Check the command and restart policy. If the command failed to start, check the executable path and permissions. If the logs are empty, use `read` for a known application log file, even if the container is stopped.
-- **Health or high resource use.** Use `stats` while the container is running. Compare memory use with its limit before you attribute exit code 137 to memory pressure. Use `wait` with `state` set to `healthy` when a health check is configured. Set a time limit.
-- **Network connection.** Compare the published ports with the service port. Check whether the service listens on the container interface or on loopback. For a connection between containers, check their networks and the expected service name. Use `exec` with read-only checks such as `ss -lnt` or `getent hosts NAME` if these commands are available.
-- **Volume or permissions.** Compare the mount destination with the path the application uses. Use `volumes` to identify the volume and its users. On a running container, use `id` and `ls -ld PATH` to compare the process user with the directory owner and permissions.
-- **Compose service.** Use the `compose` field to identify the project and service. Check each dependency's health and logs before you change the service.
+## Test the likely cause
 
-Report the target, the evidence, and the most likely cause. State which evidence is missing. After an approved change, repeat the check that showed the failure.
+Use a check that can give a different result for each likely cause.
 
-See [Developing with Docker](https://github.com/SpillwaveSolutions/developing-with-docker-agentic-skill/blob/1b6088196f16257ce6c70db6052c655b1ffb0e2e/skills/developing-with-docker/SKILL.md) for the source workflow.
+- **The container stops.** Compare `command` and `error` with the last log
+  lines. Use `read` with an absolute path to inspect a known entrypoint,
+  configuration file, or log file in a stopped container. For exit code 137,
+  look for an `oom` event. If the failure is reproducible on a running
+  container, use `stats` during the failing action to compare memory use with
+  its limit.
+- **A connection fails.** Use `exec` on the receiving container with
+  `["ss", "-lnt"]` to check the address and port. A missing listener points
+  to service startup. A listener on loopback accepts connections only from
+  inside that container. If the listener is correct, compare the containers'
+  `networks` and use `["getent", "hosts", "<service>"]` in the caller.
+  For a request from outside Docker, check the published port. Repeat the
+  failing request from the same caller to distinguish a connection failure
+  from an application error.
+- **A file is missing or access is denied.** Compare the failing path with
+  the destinations in `mounts`. Use `volumes` to check which containers use
+  the selected volume. In a running container, use `exec` as the application
+  user. Compare the output of `["id"]` with the owner and permissions from
+  `["ls", "-ld", "<path>"]`.
+
+Check `exit_code` and `stderr` for each `exec` call. If a diagnostic command
+is missing, use another available check or report which observation is missing.
+
+## Verify the result
+
+Apply one change at a time within the user's request. If you need a temporary
+container to reproduce the failure, follow `skill://sandbox/SKILL.md`.
+
+Repeat the original check with the same inputs. Use `wait` with
+`state: "healthy"` and a time limit when the container has a health check.
+Call `logs` with the saved `cursor` as `since` to check for new errors.
+
+Report the failing observation, the evidence for the cause, and the result of
+the repeated check. Mark any cause that still needs evidence as unconfirmed.
