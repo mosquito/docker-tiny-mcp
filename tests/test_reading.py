@@ -55,17 +55,18 @@ async def test_the_server_says_what_it_offers(url):
         "docker://containers",
         "docker://images",
         "skills://list",
+        "skill://debug",
         "skill://sandbox",
     }
 
 
-async def test_sandbox_skill_is_available_through_skills_and_resource_tools(url):
+@pytest.mark.parametrize("name", ["debug", "sandbox"])
+async def test_skill_is_available_through_skills_and_resource_tools(url, name):
+    uri = f"skill://{name}/SKILL.md"
     async with Client(url, MODERN, extensions={SKILLS_EXTENSION: {}}) as client:
         await client.initialize()
         listing = await client.request_method("skills/list")
-        (skill,) = listing["skills"]
-        uri = skill["uri"]
-        assert uri == "skill://sandbox/SKILL.md"
+        (skill,) = [entry for entry in listing["skills"] if entry["uri"] == uri]
         manifest = await client.request_method("skills/get", {"uri": uri})
         assert manifest["skill"] == skill
         definition = await client.read_resource(uri)
@@ -76,7 +77,7 @@ async def test_sandbox_skill_is_available_through_skills_and_resource_tools(url)
         await client.initialize()
         result = await client.call_tool("mcp_resources_read", {"uri": "skills://list"})
         (catalogue,) = json.loads(result.content[0].text)["contents"]
-        assert json.loads(catalogue["text"])["skills"][0]["uri"] == uri
+        assert uri in {entry["uri"] for entry in json.loads(catalogue["text"])["skills"]}
         result = await client.call_tool("mcp_resources_read", {"uri": uri})
         (definition,) = json.loads(result.content[0].text)["contents"]
         assert definition["text"] == content
