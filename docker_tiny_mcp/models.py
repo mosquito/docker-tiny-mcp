@@ -213,11 +213,31 @@ class PullRequest(BaseModel):
     image: str = Field(description='Image to pull, such as "redis:7-alpine".')
 
 
+LocalImageTag = Annotated[
+    str,
+    StringConstraints(
+        pattern=r"^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$"
+    ),
+]
+
+
+class UntagRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    image: LocalImageTag = Field(
+        description="Local repository and tag. Omit the localhost/ prefix."
+    )
+
+
+class TagRequest(UntagRequest):
+    target: LocalImageTag = Field(description="New repository and tag. Omit the localhost/ prefix.")
+    overwrite: bool = Field(False, description="Allow the target to refer to a different image.")
+
+
 class CommitRequest(ContainerRef):
     model_config = ConfigDict(extra="forbid")
 
-    image: str = Field(
-        pattern=r"^[a-z0-9]+(?:(?:[._]|__|-+)[a-z0-9]+)*:[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$",
+    image: LocalImageTag = Field(
         description='Repository and tag, such as "dev-env:v1". The server adds "localhost/".',
     )
     description: str = Field(min_length=1, description="What this image contains and is for.")

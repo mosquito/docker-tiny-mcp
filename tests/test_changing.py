@@ -310,3 +310,21 @@ async def test_cancel_a_running_pull_task(url, fake):
             assert cancelled["status"] == "cancelled"
     finally:
         fake.pull_continue.set()
+
+
+async def test_tag_refusal_keeps_the_original_names(url, fake):
+    async def deny(request):
+        return elicit_decline()
+
+    async with Client(url, MODERN, on_ask=deny) as client:
+        await client.initialize()
+        for label in ("tool:v1", "tool:v2"):
+            await client.call_tool(
+                "commit", {"container": "worker", "image": label, "description": "Work tool"}
+            )
+        args = {"image": "tool:v1", "target": "tool:latest"}
+        assert not (await client.call_tool("tag", args)).is_error
+        replaced = await client.call_tool("tag", {**args, "image": "tool:v2", "overwrite": True})
+        removed = await client.call_tool("untag", {"image": "tool:latest"})
+        assert replaced.is_error and removed.is_error
+        assert fake.find_image("localhost/tool:latest") is fake.find_image("localhost/tool:v1")

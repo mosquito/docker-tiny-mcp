@@ -37,10 +37,11 @@ INSTRUCTIONS = (
     "directory, commands, volume names and mount paths, and environment "
     "variable names. Keep secrets out of the file and the container. To use a "
     "saved image, find it in `images` and use `read` on `/AGENTS.md` in a container "
-    "created from that image.\n\n"
+    "created from that image. Use `tag` to give the image another localhost name. "
+    "Use `untag` to remove one of its tags.\n\n"
     "The default policy skips confirmation for reads and read-only commands such as "
     "`ls` and `cat`. It asks before `remove`, `remove_image`, `remove_volume`, `prune`, "
-    "overwriting an image with `commit`, or running a command that can change the container."
+    "`untag`, replacing an image tag, or running a command that can change the container."
 )
 
 READS = Hint.READ_ONLY | Hint.IDEMPOTENT
@@ -186,6 +187,8 @@ def build(
         icons=[Icons.STOP],
     )
     registry.tool(tools.commit, annotations=Hint.DESTRUCTIVE, icons=[Icons.FLOPPY_DISK])
+    registry.tool(tools.tag, annotations=Hint.DESTRUCTIVE, icons=[Icons.LAYER_GROUP])
+    registry.tool(tools.untag, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     registry.tool(tools.create_volume, annotations=Hint.IDEMPOTENT, icons=[Icons.HARD_DRIVE])
     registry.tool(tools.remove, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])
     registry.tool(tools.remove_image, annotations=Hint.DESTRUCTIVE, icons=[Icons.TRASH_CAN])

@@ -23,6 +23,7 @@ from .results import outcome, settled
 from .start import start, start_unprivileged
 from .stats import stats
 from .stop import stop
+from .tags import tag, untag
 from .volumes import volumes
 from .wait import wait
 from .write import write, write_unprivileged
@@ -53,6 +54,8 @@ __all__ = [
     "start_unprivileged",
     "stats",
     "stop",
+    "tag",
+    "untag",
     "volumes",
     "wait",
     "write",

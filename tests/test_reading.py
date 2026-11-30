@@ -43,6 +43,8 @@ async def test_the_server_says_what_it_offers(url):
         "exec",
         "remove",
         "remove_image",
+        "tag",
+        "untag",
         "remove_volume",
         "prune",
         "pull",

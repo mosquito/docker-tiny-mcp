@@ -10,6 +10,7 @@ from __future__ import annotations
 from aiodocker import Docker
 from aiohttp_tiny_mcp import Exchange
 
+from docker_tiny_mcp import daemon
 from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.errors import clear
 from docker_tiny_mcp.events import publish
@@ -30,7 +31,10 @@ async def remove_image(args: ImageRef, client: Docker, ex: Exchange, policy: Pol
         f"Remove image {args.image}? This cannot be undone.",
     ):
         return f"not removed: {reason}"
-    async with clear("removing the image", subject=args.image):
+    async with (
+        daemon.image_tag(client, ex.registry.session_store, args.image),
+        clear("removing the image", subject=args.image),
+    ):
         removed = await client.images.delete(args.image, force=args.force)
     await publish(ex.registry, "docker://images")
     return f"removed {args.image} ({len(removed)} layers untagged or deleted)"

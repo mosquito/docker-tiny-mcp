@@ -20,7 +20,16 @@ from pydantic import BaseModel
 from .errors import Conflict
 
 DESTROYS = frozenset(
-    {"exec", "overwrite_image", "prune", "remove", "remove_image", "remove_volume"}
+    {
+        "exec",
+        "overwrite_image",
+        "overwrite_tag",
+        "untag",
+        "prune",
+        "remove",
+        "remove_image",
+        "remove_volume",
+    }
 )
 LEVELS = ("never", "destructive", "changes")
 
@@ -81,7 +90,7 @@ class Policy:
         return self.overrides.get(name, Confirmation.ALLOW)
 
     def asks(self, action: str, *, eligible: bool = True) -> bool:
-        tool = "commit" if action == "overwrite_image" else action
+        tool = {"overwrite_image": "commit", "overwrite_tag": "tag"}.get(action, action)
         if (override := self.overrides.get(tool)) is not None:
             return override is Confirmation.ASK
         if not eligible or self.level == "never":
