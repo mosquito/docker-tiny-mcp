@@ -172,6 +172,13 @@ async def test_images_are_filtered_by_reference(client):
     assert [item.tags for item in listed.images] == [["redis:7"]]
 
 
+async def test_local_reference_pattern_matches_the_start_of_the_tag(client, fake):
+    for tag in ("localhost/tool:v1", "example.org/localhost/tool:v1"):
+        fake.images.append({"Id": tag, "RepoTags": [tag]})
+    listed = await tools.images(ImageFilter(reference="localhost/*"), client)
+    assert [item.tags for item in listed.images] == [["localhost/tool:v1"]]
+
+
 async def test_info_counts_what_is_running(client):
     reported = await tools.info(Nothing(), client)
     assert (reported.containers_running, reported.containers_total) == (1, 2)
@@ -493,8 +500,16 @@ async def test_events_say_what_happened_before_now(client):
     assert listed.events[0].exit_code == 1
 
 
-async def test_events_are_narrowed_to_one_container(client):
-    listed = await tools.events(EventFilter(container="worker"), client)
+@pytest.mark.parametrize("selector", ["worker", "333333333333"])
+async def test_events_are_narrowed_to_one_container(client, fake, selector):
+    fake.events.append(
+        {
+            "Type": "container",
+            "Action": "oom",
+            "Actor": {"ID": "abcdef123456", "Attributes": {"name": "worker-old"}},
+        }
+    )
+    listed = await tools.events(EventFilter(container=selector), client)
     assert [item.subject for item in listed.events] == ["worker"]
 
 

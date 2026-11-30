@@ -279,7 +279,7 @@ class EventFilter(BaseModel):
     seconds: int = Field(
         300, ge=1, le=86_400, description="How far back to look, in seconds from now."
     )
-    container: str | None = Field(None, description="Keep only events about this container.")
+    container: str | None = Field(None, description="Match a container by exact name or ID prefix.")
     limit: int = Field(100, ge=1, le=1000, description="Most events to return, newest last.")
 
 
