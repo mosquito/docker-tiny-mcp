@@ -231,6 +231,7 @@ start a new one.
 | `write` | Put a file into it, running or not |
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
 | `pull` | Start an image download and return a task ID |
+| `code_mode` | Run a sandboxed Python program that combines calls to the tools above. Python 3.11 or later |
 
 Use `tasks/get` to check a download or get its result. Use `tasks/cancel` to
 cancel it. Clients without native Tasks can use `mcp_task_get` and
@@ -258,6 +259,35 @@ of the file. The server removes the links of a volume when the volume is
 removed. `--stdio` has no `share` tool. Set `--no-share`,
 `DOCKER_TINY_MCP_NO_SHARE=true`, or `no_share = true` in the config file to
 turn the tool, its links and its container off.
+
+Call `code_mode` with a Python program in `code` to combine several calls and
+return only the data that you need. For example, this program reads the volume
+list and the container list in parallel and returns the unused volumes:
+
+```py
+import asyncio
+import tools
+
+volumes, containers = await asyncio.gather(tools.volumes(), tools.containers(all=True))
+{
+    "unused": [row["name"] for row in volumes["volumes"] if not row["used_by"]],
+    "containers": containers["total"],
+}
+```
+
+The program runs in [Monty](https://github.com/pydantic/monty), a sandbox
+interpreter for a subset of Python, in a separate worker process. It has no
+direct access to host files, processes or the network. Each call in the program
+uses the permissions and the confirmation settings of the caller. A tool that
+asks for confirmation cannot ask inside a program: the call fails and tells the
+agent to call the tool directly. Read `code-mode://guide` for the program
+interface and the limits. Add `?tools=native` or `?tools=code` to the endpoint
+URL to show a client only the Docker tools or only `code_mode`. See
+[Code Mode](https://mosquito.github.io/aiohttp-tiny-mcp/guide/code-mode.html).
+
+Code Mode needs Python 3.11 or later. On Python 3.10 the server runs without
+the tool. Set `--no-code-mode`, `DOCKER_TINY_MCP_NO_CODE_MODE=true`, or
+`no_code_mode = true` in the config file to turn the tool off.
 
 The server passes each link request to nginx in one service container,
 `docker-tiny-mcp-share`, so links support ranges, `ETag`, `Last-Modified`,

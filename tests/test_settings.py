@@ -120,7 +120,8 @@ async def test_configured_tool_confirmations(docker_url, fake, tmp_path, revisio
 
     adapter = AdapterSet.default().by_version[revision]
     try:
-        assert set(registry.tools) == set(Confirm.__annotations__) - {"mode"}
+        # The Code Mode extension registers `code_mode`, which has no confirmation flag.
+        assert set(registry.tools) - {"code_mode"} == set(Confirm.__annotations__) - {"mode"}
         assert registry.tools["containers"].output_schema["title"] == "Containers"
         async with TestServer(Endpoint(registry).app("/mcp")) as server:
             async with Client(str(server.make_url("/mcp")), adapter, on_ask=answer) as client:
