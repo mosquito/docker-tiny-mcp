@@ -227,6 +227,7 @@ start a new one.
 | `wait` | Hold until it is running, stopped, or healthy |
 | `exec` | Run a command inside it -- **asks unless the command only reads** |
 | `read` | Read a complete file from a running or stopped container |
+| `share` | Give the user a short HTTP link to a file in a named volume. HTTP transport only |
 | `write` | Put a file into it, running or not |
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
 | `pull` | Start an image download and return a task ID |
@@ -244,6 +245,32 @@ files use `application/octet-stream`.
 You can also read the complete file through `docker://containers/{name}/files{+path}`.
 For example, use `docker://containers/cache/files/tmp/screenshot.png` for
 `/tmp/screenshot.png`. Percent-encode URI delimiters such as `#` and `?` in filenames.
+
+Call `share` with `volume` and the `path` of a file from the volume root to
+give the user an artifact, such as a report or an image. The tool checks that
+the file exists and returns a link of the form `/s/{token}` on the address at
+which the client reached the server. Behind a TLS proxy, the link uses the
+scheme from `X-Forwarded-Proto`. The link needs no authentication: the random
+token is its only credential. It works for `ttl_seconds`, one hour by default
+and 24 hours at most. Set `mime_type` to choose the content type; otherwise
+the server derives it from the file name. The link sends the current content
+of the file. The server removes the links of a volume when the volume is
+removed. `--stdio` has no `share` tool. Set `--no-share`,
+`DOCKER_TINY_MCP_NO_SHARE=true`, or `no_share = true` in the config file to
+turn the tool, its links and its container off.
+
+The server passes each link request to nginx in one service container,
+`docker-tiny-mcp-share`, so links support ranges, `ETag`, `Last-Modified`,
+conditional requests and gzip for text files. The container has a read-only root, its own network,
+and the volume directory of the daemon mounted read-only. It publishes a
+port that Docker selects on `127.0.0.1` of the Docker host, and nginx refuses
+a request without the key that the server sends. The server must therefore
+run on the Docker host. The server creates and starts the container at
+startup and when a request finds it missing or stopped. Set `--share-image`,
+`DOCKER_TINY_MCP_SHARE_IMAGE`, or `share_image` in the config file to choose
+its image, `nginx:alpine` by default. The server pulls the image if it is
+missing. `share` refuses a volume that has a non-local driver or mount
+options, a directory, and a path that has a symbolic link.
 
 By default, `create` runs Docker's init as PID 1 to reap orphaned processes.
 This helps when `sleep infinity` keeps the container running and `exec` starts

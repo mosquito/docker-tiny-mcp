@@ -102,7 +102,7 @@ async def test_configured_tool_confirmations(docker_url, fake, tmp_path, revisio
             "allow",
         ]
     )
-    registry, storage, docker = assemble(parser)
+    registry, storage, docker, _ = assemble(parser)
     asked = []
     replies = iter(
         [
@@ -176,3 +176,16 @@ def test_the_generated_config_names_every_setting(tmp_path):
     assert parser.network == "" and parser.unprivileged is False
     assert not parser.allowed_origin
     assert parser.confirm.policy().overrides == {"remove_volume": Confirmation.ASK}
+
+
+async def test_no_share_turns_the_share_tool_off(docker_url, tmp_path):
+    arguments = ["--docker-url", docker_url, "--state", str(tmp_path / "state.sqlite3")]
+    for extra, offered in (([], True), (["--no-share"], False), (["--stdio"], False)):
+        registry, storage, docker, sharing = assemble(Parser().parse_args(arguments + extra))
+        try:
+            assert ("share" in registry.tools) is offered
+            assert (sharing is not None) is offered
+            assert "remove_volume" in registry.tools
+        finally:
+            await docker.close()
+            await storage.close()

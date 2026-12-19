@@ -161,6 +161,9 @@ class FakeDocker:
         self.inspect_overrides: dict[str, dict[str, Any]] = {}
         self.created_volumes: list[dict[str, Any]] = []
         self.volume_files: dict[str, dict[str, bytes]] = {}
+        #: The host port that a container with a port binding publishes.
+        self.published_port = 0
+        self.created_networks: list[dict[str, Any]] = []
         self.archive_reads: list[tuple[str, str]] = []
         self.restarted: list[str] = []
         self.removed: list[str] = []
@@ -221,6 +224,8 @@ class FakeDocker:
         app = web.Application()
         app.router.add_get("/version", self.version)
         app.router.add_get("/{api:v[0-9.]+}/version", self.version)
+        app.router.add_get("/{api:v[0-9.]+}/info", self.info)
+        app.router.add_post("/{api:v[0-9.]+}/networks/create", self.create_network)
         app.router.add_get("/{api:v[0-9.]+}/containers/json", self.list_containers)
         app.router.add_post("/{api:v[0-9.]+}/containers/create", self.create)
         app.router.add_post("/{api:v[0-9.]+}/containers/prune", self.prune_containers)
@@ -256,6 +261,19 @@ class FakeDocker:
 
     async def version(self, request: web.Request) -> web.Response:
         return web.json_response(VERSION)
+
+    async def info(self, request: web.Request) -> web.Response:
+        return web.json_response({"DockerRootDir": "/var/lib/docker"})
+
+    async def create_network(self, request: web.Request) -> web.Response:
+        config = await request.json()
+        if any(network["Name"] == config["Name"] for network in self.networks):
+            raise web.HTTPConflict(
+                text='{"message": "network already exists"}', content_type="application/json"
+            )
+        self.created_networks.append(config)
+        self.networks.append({"Id": f"made-{config['Name']}", "Containers": {}, **config})
+        return web.json_response({"Id": f"made-{config['Name']}"})
 
     async def list_containers(self, request: web.Request) -> web.Response:
         everything = request.query.get("all") in ("1", "true", "True")
@@ -422,6 +440,15 @@ class FakeDocker:
             ],
             "NetworkSettings": {"Networks": {host.get("NetworkMode", "bridge"): {}}},
         }
+        if bindings := host.get("PortBindings"):
+            # A container that publishes ports reports them, with the settings it was made with.
+            self.inspect_overrides[identity]["Config"] = {
+                key: config.get(key) for key in ("Image", "Env", "Labels", "Cmd", "Entrypoint")
+            }
+            self.inspect_overrides[identity]["NetworkSettings"]["Ports"] = {
+                port: [{"HostIp": "127.0.0.1", "HostPort": str(self.published_port)}]
+                for port in bindings
+            }
         return web.json_response({"Id": identity, "Warnings": []})
 
     async def start(self, request: web.Request) -> web.Response:

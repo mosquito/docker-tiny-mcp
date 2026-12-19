@@ -186,6 +186,28 @@ class CreateVolumeRequest(VolumeRef):
     description: str = Field(min_length=1, description="What the volume holds or is for.")
 
 
+class ShareRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    volume: str = Field(pattern=rf"^{VOLUME_NAME}$", description="Name of the Docker volume.")
+    path: str = Field(
+        min_length=1,
+        pattern=r"^[^\x00]+$",
+        description=(
+            "Path of the file from the root of the volume, such as report/index.html. "
+            "This is not the path at which a container mounts the volume."
+        ),
+    )
+    mime_type: str | None = Field(
+        None,
+        pattern=r"^[\w.+-]+/[\w.+-]+(;[^\r\n]*)?$",
+        description="Content type of the file. Omit it to derive the type from the file name.",
+    )
+    ttl_seconds: int = Field(
+        3600, ge=60, le=86400, description="How long the link works, in seconds."
+    )
+
+
 class WaitRequest(ContainerRef):
     state: Literal["running", "exited", "healthy"] = Field(
         description="What to wait for it to become."
@@ -381,6 +403,15 @@ class Volumes(BaseModel):
 class CreatedVolume(BaseModel):
     name: str
     description: str
+
+
+class Shared(BaseModel):
+    url: str = Field(description="Link to give to the user. It needs no authentication.")
+    volume: str
+    path: str
+    mime_type: str
+    size_bytes: int
+    expires: str = Field(description="When the link stops working.")
 
 
 class LogLine(BaseModel):
