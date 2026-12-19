@@ -74,12 +74,14 @@ def build(
     sharing: Sharing | None = None,
     code_mode: bool = False,
     code_mode_timeout: float = 300.0,
+    code_mode_max_calls: int = 10_000,
 ) -> Registry:
     """Register handlers and provide the Docker client and deployment settings.
 
     Give `sharing` on the HTTP transport only. Without it there is no `share` tool.
     Set `code_mode` to add the `code_mode` tool. It needs Monty and Python 3.11.
     `code_mode_timeout` is the time in seconds that one program can run.
+    `code_mode_max_calls` is the number of calls that one program can make.
     """
     registry.instructions = INSTRUCTIONS
     registry.provide_instance(client)
@@ -281,7 +283,7 @@ def build(
         # Monty has no Python 3.10 release. Import it only when the tool is on.
         from aiohttp_tiny_mcp.monty import CodeMode
 
-        registry.extension(CodeMode(timeout=code_mode_timeout))
+        registry.extension(CodeMode(timeout=code_mode_timeout, max_calls=code_mode_max_calls))
         registry.instructions += CODE_MODE_INSTRUCTIONS
     return registry
 
