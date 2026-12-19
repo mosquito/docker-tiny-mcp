@@ -340,3 +340,21 @@ async def test_http_prompts_can_be_read_as_resources(url):
 
     messages = json.loads(result.contents[0].text)["messages"]
     assert "Container worker" in messages[0]["content"]["text"]
+
+
+async def test_free_text_arguments_are_multiline_in_the_tool_schemas(url):
+    """The Console shows a text area for an argument that has `x-multiline`."""
+    async with Client(url, MODERN) as client:
+        await client.initialize()
+        schemas = {tool.name: tool.input_schema["properties"] for tool in await client.list_tools()}
+    multiline = {
+        (name, key)
+        for name, properties in schemas.items()
+        for key, schema in properties.items()
+        if schema.get("x-multiline")
+    }
+    assert multiline == {
+        ("write", "content"),
+        ("create_volume", "description"),
+        ("commit", "description"),
+    }

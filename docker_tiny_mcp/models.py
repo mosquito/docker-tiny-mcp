@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Annotated, Any, Literal
 
+from aiohttp_tiny_mcp import Text
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 Stream = Literal["stdout", "stderr"]
@@ -87,7 +88,7 @@ class ReadRequest(ContainerRef):
 
 class WriteRequest(ContainerRef):
     path: str = Field(description="Absolute path to write, inside the container.")
-    content: str = Field(description="What the file is to hold. It replaces what is there.")
+    content: Text = Field(description="What the file is to hold. It replaces what is there.")
     mode: str = Field("644", description="Permission bits, as three or four octal digits.")
 
 
@@ -183,7 +184,7 @@ class VolumeRef(BaseModel):
 
 
 class CreateVolumeRequest(VolumeRef):
-    description: str = Field(min_length=1, description="What the volume holds or is for.")
+    description: Text = Field(min_length=1, description="What the volume holds or is for.")
 
 
 class ShareRequest(BaseModel):
@@ -262,7 +263,7 @@ class CommitRequest(ContainerRef):
     image: LocalImageTag = Field(
         description='Repository and tag, such as "dev-env:v1". The server adds "localhost/".',
     )
-    description: str = Field(min_length=1, description="What this image contains and is for.")
+    description: Text = Field(min_length=1, description="What this image contains and is for.")
     overwrite: bool = Field(False, description="Allow replacing an existing tag.")
 
 
