@@ -68,4 +68,5 @@ async def prune_fixed_network(
     shares: Shares,
 ) -> Pruned:
     """Remove unused containers, images or volumes. The server's fixed network is preserved."""
-    return await prune(args, client, ex, policy, shares)
+    request = PruneRequest(what=args.what, dangling_only=args.dangling_only)
+    return await prune(request, client, ex, policy, shares)
