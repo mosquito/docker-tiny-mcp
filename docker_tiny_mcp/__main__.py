@@ -168,6 +168,13 @@ class Parser(argclass.Parser):
             "combines tool calls. The tool needs Python 3.11 or later."
         ),
     )
+    code_mode_timeout: float = argclass.Argument(
+        default=300.0,
+        help=(
+            "Seconds that one code_mode program can run. The time includes the wait "
+            "for a worker and the tool calls. A timeout does not undo completed changes."
+        ),
+    )
     share_image: str = argclass.Argument(
         default="nginx:alpine",
         help=(
@@ -269,6 +276,8 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
     The last value is the share feature. It is None on stdio, which has no URL to
     share, and when the settings turn it off.
     """
+    if parser.code_mode_timeout <= 0:
+        raise SystemExit("--code-mode-timeout must be greater than 0")
     create_limits = CreateLimits(max_shm_size=parser.max_shm_size)
     storage = SqliteStorage(parser.state)
     client = Docker(url=parser.docker_url) if parser.docker_url else Docker()
@@ -311,6 +320,7 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
             create_limits=create_limits,
             sharing=sharing,
             code_mode=not parser.no_code_mode and find_spec("pydantic_monty") is not None,
+            code_mode_timeout=parser.code_mode_timeout,
         ),
         storage,
         client,

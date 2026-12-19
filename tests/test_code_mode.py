@@ -129,3 +129,41 @@ async def test_a_client_selects_native_tools_or_code_mode(storage, client):
         await runner.cleanup()
     assert "code_mode" not in seen["native"] and "containers" in seen["native"]
     assert seen["code"] == {"code_mode"}
+
+
+async def test_the_program_timeout_follows_the_settings(docker_url, tmp_path):
+    arguments = ["--docker-url", docker_url, "--state", str(tmp_path / "state.sqlite3")]
+    for extra, seconds in (([], 300.0), (["--code-mode-timeout", "45.5"], 45.5)):
+        registry, storage, docker, _ = assemble(Parser().parse_args(arguments + extra))
+        try:
+            assert registry.code_mode.timeout == seconds
+            async with connect(registry) as caller:
+                result = await caller.call_tool(
+                    "code_mode", {"code": 'import sandbox\nsandbox.budget()["timeout"]'}
+                )
+            assert result.structured_content == seconds
+        finally:
+            await registry.aclose()
+            await docker.close()
+            await storage.close()
+    with pytest.raises(SystemExit, match="--code-mode-timeout"):
+        assemble(Parser().parse_args(arguments + ["--code-mode-timeout", "0"]))
+
+
+async def test_a_program_that_runs_past_the_timeout_fails(storage, client, fake):
+    registry = build(
+        Registry(
+            "docker",
+            "0.1.0",
+            hub=SqliteHub(storage, look_again=0.01),
+            session_store=SqliteSessionStore(storage),
+        ),
+        client,
+        Policy("never"),
+        code_mode=True,
+        code_mode_timeout=0.5,
+    )
+    program = 'import tools\nawait tools.wait(container="worker", state="running", seconds=5)'
+    async with connect(registry) as caller:
+        result = await caller.call_tool("code_mode", {"code": program})
+    assert result.is_error and "timed out" in result.content[0].text

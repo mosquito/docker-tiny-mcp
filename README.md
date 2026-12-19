@@ -289,6 +289,12 @@ Code Mode needs Python 3.11 or later. On Python 3.10 the server runs without
 the tool. Set `--no-code-mode`, `DOCKER_TINY_MCP_NO_CODE_MODE=true`, or
 `no_code_mode = true` in the config file to turn the tool off.
 
+One program can run for 300 seconds by default. The time includes the wait for
+a worker and the tool calls, so a program can use `exec` or `wait` with a long
+`seconds` value. Set `--code-mode-timeout`, `DOCKER_TINY_MCP_CODE_MODE_TIMEOUT`,
+or `code_mode_timeout` in the config file to change the limit. A timeout does
+not undo the changes that the program already made.
+
 The server passes each link request to nginx in one service container,
 `docker-tiny-mcp-share`, so links support ranges, `ETag`, `Last-Modified`,
 conditional requests and gzip for text files. The container has a read-only root, its own network,
