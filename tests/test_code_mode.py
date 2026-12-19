@@ -167,3 +167,45 @@ async def test_a_program_that_runs_past_the_timeout_fails(storage, client, fake)
     async with connect(registry) as caller:
         result = await caller.call_tool("code_mode", {"code": program})
     assert result.is_error and "timed out" in result.content[0].text
+
+
+async def test_the_call_limit_follows_the_settings(docker_url, tmp_path):
+    arguments = ["--docker-url", docker_url, "--state", str(tmp_path / "state.sqlite3")]
+    # Three calls: one to `sandbox.budget` and two to `tools.volumes`.
+    program = """
+import sandbox
+import tools
+
+limit = sandbox.budget()["max_calls"]
+await tools.volumes()
+await tools.volumes()
+limit
+"""
+    for extra, limit, passes in (([], 10_000, True), (["--code-mode-max-calls", "2"], 2, False)):
+        registry, storage, docker, _ = assemble(Parser().parse_args(arguments + extra))
+        try:
+            async with connect(registry) as caller:
+                result = await caller.call_tool("code_mode", {"code": program})
+            if passes:
+                assert result.structured_content == limit
+            else:
+                assert result.is_error and "call limit" in result.content[0].text
+        finally:
+            await registry.aclose()
+            await docker.close()
+            await storage.close()
+    with pytest.raises(SystemExit, match="--code-mode-max-calls"):
+        assemble(Parser().parse_args(arguments + ["--code-mode-max-calls", "0"]))
+
+
+async def test_a_program_makes_more_calls_than_the_library_default(storage, client):
+    program = """
+import asyncio
+import tools
+
+rows = await asyncio.gather(*[tools.volumes() for _ in range(600)])
+len(rows)
+"""
+    async with connect(registry_with(storage, client, Policy())) as caller:
+        result = await caller.call_tool("code_mode", {"code": program})
+    assert result.structured_content == 600

@@ -175,6 +175,13 @@ class Parser(argclass.Parser):
             "for a worker and the tool calls. A timeout does not undo completed changes."
         ),
     )
+    code_mode_max_calls: int = argclass.Argument(
+        default=10_000,
+        help=(
+            "Calls that one code_mode program can make. Tool calls, resource reads, "
+            "prompt requests and calls to the sandbox module count."
+        ),
+    )
     share_image: str = argclass.Argument(
         default="nginx:alpine",
         help=(
@@ -278,6 +285,8 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
     """
     if parser.code_mode_timeout <= 0:
         raise SystemExit("--code-mode-timeout must be greater than 0")
+    if parser.code_mode_max_calls <= 0:
+        raise SystemExit("--code-mode-max-calls must be greater than 0")
     create_limits = CreateLimits(max_shm_size=parser.max_shm_size)
     storage = SqliteStorage(parser.state)
     client = Docker(url=parser.docker_url) if parser.docker_url else Docker()
@@ -321,6 +330,7 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
             sharing=sharing,
             code_mode=not parser.no_code_mode and find_spec("pydantic_monty") is not None,
             code_mode_timeout=parser.code_mode_timeout,
+            code_mode_max_calls=parser.code_mode_max_calls,
         ),
         storage,
         client,
