@@ -52,6 +52,12 @@ SHARE_INSTRUCTIONS = (
     "may show to others."
 )
 
+CODE_MODE_INSTRUCTIONS = (
+    "\n\nTo combine several calls or to return only part of a large result, use "
+    "`code_mode` with a Python program. Read `code-mode://guide` first. A tool that "
+    "asks for confirmation cannot ask inside a program; call that tool directly."
+)
+
 READS = Hint.READ_ONLY | Hint.IDEMPOTENT
 
 WATCHES = Hint.READ_ONLY
@@ -66,10 +72,12 @@ def build(
     network: str | None = None,
     create_limits: CreateLimits = DEFAULT_CREATE_LIMITS,
     sharing: Sharing | None = None,
+    code_mode: bool = False,
 ) -> Registry:
     """Register handlers and provide the Docker client and deployment settings.
 
     Give `sharing` on the HTTP transport only. Without it there is no `share` tool.
+    Set `code_mode` to add the `code_mode` tool. It needs Monty and Python 3.11.
     """
     registry.instructions = INSTRUCTIONS
     registry.provide_instance(client)
@@ -267,6 +275,12 @@ def build(
     registry.prompt(prompts.reclaim, title="Find space to reclaim", icons=[Icons.BROOM])
 
     registry.completions(prompts.complete)
+    if code_mode:
+        # Monty has no Python 3.10 release. Import it only when the tool is on.
+        from aiohttp_tiny_mcp.monty import CodeMode
+
+        registry.extension(CodeMode())
+        registry.instructions += CODE_MODE_INSTRUCTIONS
     return registry
 
 

@@ -11,6 +11,7 @@ import logging
 from collections.abc import Mapping
 from configparser import ConfigParser
 from importlib.metadata import version
+from importlib.util import find_spec
 from pathlib import Path
 from typing import Any, Literal
 
@@ -160,6 +161,13 @@ class Parser(argclass.Parser):
         default=False,
         help="Turn off the share tool, its links and its nginx container.",
     )
+    no_code_mode: bool = argclass.Argument(
+        default=False,
+        help=(
+            "Turn off the code_mode tool, which runs a sandboxed Python program that "
+            "combines tool calls. The tool needs Python 3.11 or later."
+        ),
+    )
     share_image: str = argclass.Argument(
         default="nginx:alpine",
         help=(
@@ -302,6 +310,7 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
             network=parser.network,
             create_limits=create_limits,
             sharing=sharing,
+            code_mode=not parser.no_code_mode and find_spec("pydantic_monty") is not None,
         ),
         storage,
         client,
