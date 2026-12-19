@@ -485,9 +485,13 @@ class Stats(BaseModel):
 
     container: str
     cpu_percent: float = Field(description="Of one core. 200 means two cores are busy.")
-    memory_mb: float
-    memory_limit_mb: float
-    memory_percent: float
+    memory_mb: float = Field(
+        description="In use without the inactive file cache, as `docker stats` counts it."
+    )
+    memory_limit_mb: float = Field(
+        description="The limit of the container, or the host memory that the daemon reports."
+    )
+    memory_percent: float = Field(description="`memory_mb` as a part of `memory_limit_mb`.")
     net_rx_mb: float = Field(description="Received since it started.")
     net_tx_mb: float = Field(description="Sent since it started.")
     block_read_mb: float
