@@ -11,7 +11,7 @@ from aiohttp_tiny_mcp.storage.hub import NOTIFICATIONS, topic
 from fake_exchange import FakeExchange
 
 from docker_tiny_mcp.consent import Policy
-from docker_tiny_mcp.events import relay
+from docker_tiny_mcp.events import announce_tools, relay
 from docker_tiny_mcp.models import RemoveRequest
 from docker_tiny_mcp.tools import remove
 
@@ -53,6 +53,28 @@ async def test_a_daemon_event_reaches_a_subscriber(url, registry, client, fake, 
 
     assert change["method"] == "notifications/resources/updated"
     assert change["params"]["uri"] == "docker://containers"
+
+
+async def test_a_start_tells_a_subscriber_to_read_the_tools_again(url, registry):
+    async def announce_until(heard) -> None:
+        # The subscriber may not be open for the first notification.
+        while not heard.done():
+            await announce_tools(registry)
+            await asyncio.sleep(0.05)
+
+    async with Client(url, EVERY_REVISION[-1]) as subscriber:
+        await subscriber.initialize()
+        stream = subscriber.listen(tools_changed=True)
+        heard = asyncio.ensure_future(first_change(stream))
+        announcing = asyncio.ensure_future(announce_until(heard))
+        try:
+            change = await asyncio.wait_for(asyncio.shield(heard), 5)
+        finally:
+            announcing.cancel()
+            await asyncio.gather(announcing, return_exceptions=True)
+            await stream.aclose()
+
+    assert change["method"] == "notifications/tools/list_changed"
 
 
 async def test_the_relay_names_the_container_that_changed(registry, client):

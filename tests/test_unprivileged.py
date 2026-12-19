@@ -633,7 +633,7 @@ async def test_assemble_passes_restrictions_to_registry(tmp_path, docker_url, un
         ]
         + (["--unprivileged"] if unprivileged else [])
     )
-    registry, storage, client = assemble(parser)
+    registry, storage, client, _ = assemble(parser)
     try:
         assert "network" not in registry.tools["create"].input_schema["properties"]
         assert "networks" not in registry.tools

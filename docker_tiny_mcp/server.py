@@ -13,6 +13,7 @@ from . import prompts, resources, tools
 from .consent import Policy
 from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .resources import templates
+from .shares import Shares, Sharing
 from .tools.create import fixed_network_create, unprivileged_create
 from .tools.prune import prune_fixed_network
 from .tools.pull import pull_task
@@ -44,6 +45,13 @@ INSTRUCTIONS = (
     "`untag`, replacing an image tag, or running a command that can change the container."
 )
 
+SHARE_INSTRUCTIONS = (
+    "\n\nTo give the user an artifact, write the file to a named volume and use `share` "
+    "with the volume name and the path from the volume root. Give the user the "
+    "returned link. The link needs no authentication, so share only what the user "
+    "may show to others."
+)
+
 READS = Hint.READ_ONLY | Hint.IDEMPOTENT
 
 WATCHES = Hint.READ_ONLY
@@ -57,13 +65,18 @@ def build(
     unprivileged: bool = False,
     network: str | None = None,
     create_limits: CreateLimits = DEFAULT_CREATE_LIMITS,
+    sharing: Sharing | None = None,
 ) -> Registry:
-    """Register handlers and provide the Docker client and deployment settings."""
+    """Register handlers and provide the Docker client and deployment settings.
+
+    Give `sharing` on the HTTP transport only. Without it there is no `share` tool.
+    """
     registry.instructions = INSTRUCTIONS
     registry.provide_instance(client)
     policy = policy or Policy()
     registry.provide_instance(policy)
     registry.provide_instance(create_limits)
+    registry.provide_instance(sharing.shares if sharing else Shares())
     if TASKS_EXTENSION not in registry.extensions:
         registry.extension(Tasks())
     if SKILLS_EXTENSION not in registry.extensions:
@@ -200,6 +213,14 @@ def build(
         )
     else:
         registry.tool(tools.prune, annotations=Hint.DESTRUCTIVE, icons=[Icons.BROOM])
+    if sharing:
+        registry.provide_instance(sharing)
+        registry.instructions += SHARE_INSTRUCTIONS
+        registry.tool(
+            policy.confirmation_for("share").wrap(tools.share),
+            annotations=Hint.OPEN_WORLD,
+            icons=[Icons.FILE],
+        )
     registry.tool(
         policy.confirmation_for("pull").wrap(pull_task),
         name="pull",

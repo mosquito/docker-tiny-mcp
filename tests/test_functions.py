@@ -38,6 +38,7 @@ from docker_tiny_mcp.models import (
     WriteRequest,
 )
 from docker_tiny_mcp.resources.templates import file
+from docker_tiny_mcp.shares import Shares
 
 # Each reshaping helper lives with the one tool that needs it, which is where
 # a reader of that tool will look for it.
@@ -596,7 +597,7 @@ async def test_removing_an_image_asks_first(client, fake):
 
 async def test_pruning_says_what_went_and_what_it_freed(client, fake):
     ex = FakeExchange(answers={"confirm": {"confirmed": True}})
-    reclaimed = await tools.prune(PruneRequest(what="volumes"), client, ex, DEFAULT)
+    reclaimed = await tools.prune(PruneRequest(what="volumes"), client, ex, DEFAULT, Shares())
     assert reclaimed.removed == ["orphan-data"]
     assert reclaimed.reclaimed_mb == 12.0
     assert fake.pruned == ["volumes"]
@@ -605,7 +606,7 @@ async def test_pruning_says_what_went_and_what_it_freed(client, fake):
 async def test_a_refused_prune_removes_nothing(client, fake):
     ex = FakeExchange(action="decline")
     with pytest.raises(Conflict, match="nothing removed"):
-        await tools.prune(PruneRequest(what="images"), client, ex, DEFAULT)
+        await tools.prune(PruneRequest(what="images"), client, ex, DEFAULT, Shares())
     assert fake.pruned == []
 
 
@@ -681,7 +682,7 @@ async def test_the_default_still_asks_before_what_cannot_be_undone(client, fake)
     ex = FakeExchange(answers={"confirm": {"confirmed": True}})
     await tools.remove(RemoveRequest(container="worker"), client, ex, DEFAULT)
     await tools.remove_image(ImageRef(image="postgres:16"), client, ex, DEFAULT)
-    await tools.prune(PruneRequest(what="images"), client, ex, DEFAULT)
+    await tools.prune(PruneRequest(what="images"), client, ex, DEFAULT, Shares())
     assert len(ex.asked) == 3
 
 

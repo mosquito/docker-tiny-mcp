@@ -14,9 +14,16 @@ from docker_tiny_mcp.consent import Policy, refusal
 from docker_tiny_mcp.errors import Conflict, clear
 from docker_tiny_mcp.events import publish
 from docker_tiny_mcp.models import FixedNetworkPruneRequest, Pruned, PruneRequest
+from docker_tiny_mcp.shares import Shares
 
 
-async def prune(args: PruneRequest, client: Docker, ex: Exchange, policy: Policy) -> Pruned:
+async def prune(
+    args: PruneRequest,
+    client: Docker,
+    ex: Exchange,
+    policy: Policy,
+    shares: Shares,
+) -> Pruned:
     """Remove everything of one kind that nothing uses. Asks before it does.
 
     This is the tool for a full disk. It is also the one that removes the most
@@ -44,6 +51,7 @@ async def prune(args: PruneRequest, client: Docker, ex: Exchange, policy: Policy
         for key in ("ContainersDeleted", "ImagesDeleted", "VolumesDeleted", "NetworksDeleted")
         for item in reply.get(key) or []
     ]
+    await shares.forget_volumes(str(name) for name in reply.get("VolumesDeleted") or [])
     await publish(ex.registry, f"docker://{args.what}")
     return Pruned(
         what=args.what,
@@ -53,7 +61,11 @@ async def prune(args: PruneRequest, client: Docker, ex: Exchange, policy: Policy
 
 
 async def prune_fixed_network(
-    args: FixedNetworkPruneRequest, client: Docker, ex: Exchange, policy: Policy
+    args: FixedNetworkPruneRequest,
+    client: Docker,
+    ex: Exchange,
+    policy: Policy,
+    shares: Shares,
 ) -> Pruned:
     """Remove unused containers, images or volumes. The server's fixed network is preserved."""
-    return await prune(args, client, ex, policy)
+    return await prune(args, client, ex, policy, shares)

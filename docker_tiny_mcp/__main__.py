@@ -24,9 +24,10 @@ from aiohttp_tiny_mcp.console import Console
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore, SqliteStorage
 
 from .consent import LEVELS, Confirmation, Policy
-from .events import watch
+from .events import announce_tools, watch
 from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .server import build
+from .shares import Shares, Sharing, VolumeReader
 
 log = logging.getLogger("docker_tiny_mcp")
 
@@ -90,6 +91,7 @@ class Confirm(argclass.Group):
     remove_image: Confirmation | None = CONFIRM_TOOL
     remove_volume: Confirmation | None = CONFIRM_TOOL
     restart: Confirmation | None = CONFIRM_TOOL
+    share: Confirmation | None = CONFIRM_TOOL
     start: Confirmation | None = CONFIRM_TOOL
     stats: Confirmation | None = CONFIRM_TOOL
     stop: Confirmation | None = CONFIRM_TOOL
@@ -153,6 +155,31 @@ class Parser(argclass.Parser):
     max_shm_size: int = argclass.Argument(
         default=DEFAULT_CREATE_LIMITS.max_shm_size,
         help="Maximum explicit /dev/shm size in MiB for the create tool.",
+    )
+    no_share: bool = argclass.Argument(
+        default=False,
+        help="Turn off the share tool, its links and its nginx container.",
+    )
+    share_image: str = argclass.Argument(
+        default="nginx:alpine",
+        help=(
+            "Image of the nginx container that serves shared volume files. It must "
+            "have nginx and a shell. The server pulls the image if it is missing."
+        ),
+    )
+    share_publish: str = argclass.Argument(
+        default="127.0.0.1",
+        help=(
+            "Where Docker publishes nginx of the share container on its host: "
+            "ADDRESS or ADDRESS:PORT. Without a port, Docker selects one."
+        ),
+    )
+    share_upstream: str = argclass.Argument(
+        default="",
+        help=(
+            "URL at which this server reaches nginx of the share container. Empty "
+            "means the published address. Set it if the Docker daemon is on another host."
+        ),
     )
     stdio: bool = argclass.Argument(
         default=False,
@@ -228,12 +255,28 @@ def authentication(parser: Parser) -> Authorization | None:
     return Authorization(verifier, resource=parser.jwt.audience, sources=sources)
 
 
-def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker]:
-    """Build the server from settings, independently of command-line parsing."""
+def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing | None]:
+    """Build the server from settings, independently of command-line parsing.
+
+    The last value is the share feature. It is None on stdio, which has no URL to
+    share, and when the settings turn it off.
+    """
     create_limits = CreateLimits(max_shm_size=parser.max_shm_size)
     storage = SqliteStorage(parser.state)
     client = Docker(url=parser.docker_url) if parser.docker_url else Docker()
     catalogue = CacheHint(cache_ttl=60, scope="private")
+    sharing = None
+    if not (parser.stdio or parser.no_share):
+        try:
+            reader = VolumeReader(
+                client,
+                parser.share_image,
+                publish=parser.share_publish,
+                upstream=parser.share_upstream,
+            )
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        sharing = Sharing(Shares(storage), reader)
     registry = Registry(
         "docker",
         version("docker-tiny-mcp"),
@@ -258,13 +301,17 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker]:
             unprivileged=parser.unprivileged,
             network=parser.network,
             create_limits=create_limits,
+            sharing=sharing,
         ),
         storage,
         client,
+        sharing,
     )
 
 
-async def background(registry: Registry, storage: SqliteStorage, client: Docker):
+async def background(
+    registry: Registry, storage: SqliteStorage, client: Docker, sharing: Sharing | None = None
+):
     """Manage background tasks for the application lifetime.
 
     `sweeping` removes expired sessions and stale events. One file means
@@ -273,13 +320,16 @@ async def background(registry: Registry, storage: SqliteStorage, client: Docker)
     """
     tasks = [
         asyncio.ensure_future(storage.sweeping()),
-        asyncio.ensure_future(watch(registry, client)),
+        asyncio.ensure_future(watch(registry, client, sharing.shares if sharing else None)),
     ]
+    if sharing:
+        await sharing.start()
+        tasks.append(asyncio.ensure_future(sharing.shares.sweeping()))
     return tasks
 
 
 async def serve(parser: Parser) -> None:
-    registry, storage, client = assemble(parser)
+    registry, storage, client, sharing = assemble(parser)
     endpoint = Endpoint(
         registry,
         # A set, because the published Endpoint signature names `set[str]`.
@@ -288,6 +338,8 @@ async def serve(parser: Parser) -> None:
         # trust_proxy_origin_validation=True,
     )
     app = endpoint.app(parser.path)
+    if sharing:
+        sharing.setup(app)
     if parser.console:
         Console(
             parser.path,
@@ -299,11 +351,14 @@ async def serve(parser: Parser) -> None:
         ).setup(app, parser.console)
 
     async def start(_: web.Application):
-        tasks = await background(registry, storage, client)
+        tasks = await background(registry, storage, client, sharing)
+        await announce_tools(registry)
         yield
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
+        if sharing:
+            await sharing.close()
         await client.close()
         await storage.close()
 
@@ -315,7 +370,7 @@ async def serve(parser: Parser) -> None:
 
 
 async def stdio(parser: Parser) -> None:
-    registry, storage, client = assemble(parser)
+    registry, storage, client, _ = assemble(parser)
     if registry.auth is not None:
         # One process, one caller, no HTTP request to carry a token.
         log.warning("the pre-shared key authenticates HTTP requests only; stdio ignores it")

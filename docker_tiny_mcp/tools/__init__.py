@@ -20,6 +20,7 @@ from .remove_image import remove_image
 from .remove_volume import remove_volume
 from .restart import restart, restart_unprivileged
 from .results import outcome, settled
+from .share import share
 from .start import start, start_unprivileged
 from .stats import stats
 from .stop import stop
@@ -50,6 +51,7 @@ __all__ = [
     "restart",
     "restart_unprivileged",
     "settled",
+    "share",
     "start",
     "start_unprivileged",
     "stats",
