@@ -167,6 +167,7 @@ class FakeDocker:
         self.archive_reads: list[tuple[str, str]] = []
         self.restarted: list[str] = []
         self.removed: list[str] = []
+        self.memory_stats: dict = {"usage": 52_000_000, "limit": 260_000_000}
         self.removed_images: list[str] = []
         self.pruned: list[str] = []
         self.started: list[str] = []
@@ -342,7 +343,7 @@ class FakeDocker:
                 "cpu_usage": {"total_usage": 1_000_000_000},
                 "system_cpu_usage": 10_000_000_000,
             },
-            "memory_stats": {"usage": 52_000_000, "limit": 260_000_000},
+            "memory_stats": self.memory_stats,
             "networks": {"eth0": {"rx_bytes": 4_000_000, "tx_bytes": 2_000_000}},
             "blkio_stats": {
                 "io_service_bytes_recursive": [

@@ -64,9 +64,23 @@ def blocks(raw: Mapping[str, Any]) -> tuple[float, float]:
     return megabytes(total("read")), megabytes(total("write"))
 
 
+def memory_used(memory: Mapping[str, Any]) -> float:
+    """Memory in use without the inactive file cache, as `docker stats` counts it.
+
+    The kernel frees the inactive file cache on demand, so it is not use by the
+    processes. The key is `total_inactive_file` on cgroup v1 and `inactive_file`
+    on cgroup v2. Without a smaller cache value, the result is the raw usage.
+    """
+    usage = float(memory.get("usage", 0) or 0)
+    detail = memory.get("stats") or {}
+    key = "total_inactive_file" if "total_inactive_file" in detail else "inactive_file"
+    cache = float(detail.get(key, 0) or 0)
+    return usage - cache if cache < usage else usage
+
+
 def stats_of(name: str, now: Mapping[str, Any], before: Mapping[str, Any]) -> Stats:
     memory = now.get("memory_stats") or {}
-    used = float(memory.get("usage", 0) or 0)
+    used = memory_used(memory)
     limit = float(memory.get("limit", 0) or 0)
     networks = (now.get("networks") or {}).values()
     read, written = blocks(now)

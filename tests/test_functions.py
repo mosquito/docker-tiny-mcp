@@ -522,6 +522,25 @@ async def test_counters_become_a_rate_rather_than_a_total(client):
     assert reported.pids == 7
 
 
+@pytest.mark.parametrize(
+    ("detail", "used_mb", "percent"),
+    [
+        # cgroup v2: an idle container on a real host, with a warm file cache.
+        ({"inactive_file": 2_725_797_888, "anon": 471_859}, 97.3, 4.9),
+        # cgroup v1 has both keys. `docker stats` uses the total of the hierarchy.
+        ({"total_inactive_file": 2_725_797_888, "inactive_file": 1_000}, 97.3, 4.9),
+        ({}, 2823.1, 141.2),
+        # A cache value that is not smaller than the usage is not subtracted.
+        ({"inactive_file": 2_823_127_040}, 2823.1, 141.2),
+    ],
+)
+async def test_memory_excludes_the_inactive_file_cache(client, fake, detail, used_mb, percent):
+    fake.memory_stats = {"usage": 2_823_127_040, "limit": 1_999_998_976, "stats": detail}
+    reported = await tools.stats(ContainerRef(container="cache"), client)
+    assert (reported.memory_mb, reported.memory_percent) == (used_mb, percent)
+    assert reported.memory_limit_mb == 2000.0
+
+
 async def test_the_daemon_says_which_daemon_it_is(client):
     reported = await tools.info(Nothing(), client)
     assert reported.endpoint.startswith("http://127.0.0.1")

@@ -1,6 +1,6 @@
 ---
 name: sandbox
-description: Use Docker MCP for sandbox work. Share files between containers and sessions with named volumes.
+description: Use Docker MCP for sandbox work. Share files between containers and sessions with named volumes, give the user a file through a link, and combine calls in one program.
 ---
 
 # Sandbox
@@ -56,3 +56,50 @@ and wait for each writer to finish its file before reading it.
 Stop running temporary containers and remove the containers you created by
 ID. Keep the named volume. Record its name and the output paths so a later
 session can mount it and use the files again.
+
+## Give the user a file
+
+If the server offers `share`, use it to give the user an artifact such as a
+report, an image or a web page. The file must be in a named volume. A file
+that exists only in the file system of a container cannot be shared, so write
+the result to the work volume first.
+
+Call `share` with the volume name and the path from the volume root, not the
+path inside a container. For a volume mounted at `/work`, the file
+`/work/report-RUN_ID.html` has the path `report-RUN_ID.html`:
+
+```json
+{"volume":"report-work","path":"report-RUN_ID.html"}
+```
+
+Give the returned `url` to the user. The link needs no authentication, so
+share only what the user may show to others. It works for one hour by default.
+Set `ttl_seconds` up to 86400 for a longer time. The link sends the current
+content of the file, so do not replace a file that the user still reads.
+Removing the volume removes its links.
+
+## Combine calls in one program
+
+If the server offers `code_mode`, use it when you need several calls or only a
+part of a large result. One program can list, filter and read in one request.
+Read `code-mode://guide` first, or run `import sandbox; sandbox.guide()` in
+`code_mode`. Here `sandbox` is the catalogue module of the program, not this
+skill.
+
+For example, this program finds the unused volumes and the stopped containers:
+
+```python
+import asyncio
+import tools
+
+volumes, containers = await asyncio.gather(tools.volumes(), tools.containers(all=True))
+{
+    "unused": [row["name"] for row in volumes["volumes"] if not row["used_by"]],
+    "stopped": [row["name"] for row in containers["containers"] if row["state"] != "running"],
+}
+```
+
+A tool that asks for confirmation cannot ask inside a program. The call fails
+with `ToolError`. Call that tool directly. A timeout or an error does not undo
+the changes that the program already made, so check the state before you
+retry.
