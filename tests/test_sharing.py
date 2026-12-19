@@ -20,7 +20,13 @@ from docker_tiny_mcp.consent import Policy
 from docker_tiny_mcp.errors import Conflict
 from docker_tiny_mcp.events import relay
 from docker_tiny_mcp.server import build
-from docker_tiny_mcp.shares import KEY_HEADER, READER_NAME, Shares, Sharing, VolumeReader, inside
+from docker_tiny_mcp.shares import (
+    Shares,
+    Sharing,
+    VolumeReader,
+    binding,
+    inside,
+)
 
 pytestmark = pytest.mark.asyncio
 
@@ -34,12 +40,12 @@ def fake_nginx(fake) -> web.Application:
     async def serve(request: web.Request) -> web.StreamResponse:
         made = fake.created[-1]["config"]
         key = dict(item.split("=", 1) for item in made["Env"])["SHARE_KEY"]
-        if fake.containers[fake.find(READER_NAME)]["State"] != "running":
+        if fake.containers[fake.find(VolumeReader.NAME)]["State"] != "running":
             # A stopped container accepts no connection.
             assert request.transport is not None
             request.transport.close()
             return web.Response()
-        if request.headers.get(KEY_HEADER) != key:
+        if request.headers.get(VolumeReader.KEY_HEADER) != key:
             raise web.HTTPUnauthorized()
         files = fake.volume_files.get(request.match_info["volume"], {})
         path = "/" + request.match_info["path"]
@@ -182,21 +188,21 @@ async def test_the_share_container_publishes_nginx_on_the_loopback_address(base,
     await call(base, "share", {"volume": "orphan-data", "path": "data.bin"})
 
     assert fake.pulled == ["nginx:alpine"]
-    assert [network["Name"] for network in fake.created_networks] == [READER_NAME]
+    assert [network["Name"] for network in fake.created_networks] == [VolumeReader.NAME]
     [made] = fake.created
-    assert made["name"] == READER_NAME
+    assert made["name"] == VolumeReader.NAME
     assert "nginx" in made["config"]["Entrypoint"][-1]
     host = made["config"]["HostConfig"]
     assert host["Binds"] == ["/var/lib/docker/volumes:/volumes:ro"]
     assert host["PortBindings"] == {"8080/tcp": [{"HostIp": "127.0.0.1", "HostPort": ""}]}
-    assert host["Init"] and host["ReadonlyRootfs"] and host["NetworkMode"] == READER_NAME
+    assert host["Init"] and host["ReadonlyRootfs"] and host["NetworkMode"] == VolumeReader.NAME
     assert (host["CapDrop"], host["CapAdd"]) == (["ALL"], ["DAC_READ_SEARCH"])
     assert len(fake.started) == 1
 
 
 async def test_a_stopped_share_container_is_started_again(base, fake):
     shared = await call(base, "share", {"volume": "orphan-data", "path": "data.bin"})
-    fake.containers[fake.find(READER_NAME)]["State"] = "exited"
+    fake.containers[fake.find(VolumeReader.NAME)]["State"] = "exited"
 
     status, _, body = await fetch(shared.structured_content["url"])
 
@@ -390,3 +396,57 @@ async def test_the_configured_confirmation_asks_before_share(
 
     assert asked == ["Run share for report/index.html?"] * 2
     assert (status, body) == (200, PAGE)
+
+
+@pytest.mark.parametrize(
+    ("publish", "expected"),
+    [
+        ("127.0.0.1", {"HostIp": "127.0.0.1", "HostPort": ""}),
+        ("10.0.0.5:8081", {"HostIp": "10.0.0.5", "HostPort": "8081"}),
+        ("::1", {"HostIp": "::1", "HostPort": ""}),
+        ("[fd00::5]:8081", {"HostIp": "fd00::5", "HostPort": "8081"}),
+    ],
+)
+async def test_the_publish_setting_is_a_docker_port_binding(publish, expected):
+    assert binding(publish) == expected
+
+
+@pytest.mark.parametrize("publish", ["", ":8081", "10.0.0.5:http", "10.0.0.5:0", "[::1]:99999"])
+async def test_a_wrong_publish_setting_is_refused(publish):
+    with pytest.raises(ValueError, match="ADDRESS"):
+        binding(publish)
+
+
+async def test_the_upstream_setting_replaces_the_published_address(sharing, client, fake):
+    """A remote Docker host publishes on its own address; the server uses the upstream URL."""
+    fake.volume_files["orphan-data"] = {"/data.bin": b"\0\1\2"}
+    reachable = fake.published_port
+    fake.published_port = 1
+    reader = VolumeReader(
+        client, "nginx:alpine", publish="10.0.0.5:8081", upstream=f"http://127.0.0.1:{reachable}"
+    )
+    try:
+        assert await reader.size("orphan-data", "data.bin") == 3
+    finally:
+        await reader.close()
+
+    [made] = fake.created
+    assert made["config"]["HostConfig"]["PortBindings"] == {
+        "8080/tcp": [{"HostIp": "10.0.0.5", "HostPort": "8081"}]
+    }
+
+
+async def test_a_start_reports_nginx_that_does_not_answer(sharing, fake, caplog):
+    fake.published_port = 1
+    sharing.reader.retry_delay = 0
+
+    await sharing.start()
+
+    assert "share is not ready" in caplog.text
+    assert "--share-publish and --share-upstream" in caplog.text
+
+
+async def test_a_start_is_silent_when_nginx_answers(sharing, caplog):
+    await sharing.start()
+
+    assert "share is not ready" not in caplog.text

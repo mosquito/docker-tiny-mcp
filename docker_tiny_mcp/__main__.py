@@ -167,6 +167,20 @@ class Parser(argclass.Parser):
             "have nginx and a shell. The server pulls the image if it is missing."
         ),
     )
+    share_publish: str = argclass.Argument(
+        default="127.0.0.1",
+        help=(
+            "Where Docker publishes nginx of the share container on its host: "
+            "ADDRESS or ADDRESS:PORT. Without a port, Docker selects one."
+        ),
+    )
+    share_upstream: str = argclass.Argument(
+        default="",
+        help=(
+            "URL at which this server reaches nginx of the share container. Empty "
+            "means the published address. Set it if the Docker daemon is on another host."
+        ),
+    )
     stdio: bool = argclass.Argument(
         default=False,
         help="Talk over standard input and output instead of listening on a port.",
@@ -251,11 +265,18 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
     storage = SqliteStorage(parser.state)
     client = Docker(url=parser.docker_url) if parser.docker_url else Docker()
     catalogue = CacheHint(cache_ttl=60, scope="private")
-    sharing = (
-        None
-        if parser.stdio or parser.no_share
-        else Sharing(Shares(storage), VolumeReader(client, parser.share_image))
-    )
+    sharing = None
+    if not (parser.stdio or parser.no_share):
+        try:
+            reader = VolumeReader(
+                client,
+                parser.share_image,
+                publish=parser.share_publish,
+                upstream=parser.share_upstream,
+            )
+        except ValueError as error:
+            raise SystemExit(str(error)) from error
+        sharing = Sharing(Shares(storage), reader)
     registry = Registry(
         "docker",
         version("docker-tiny-mcp"),

@@ -264,9 +264,27 @@ The server passes each link request to nginx in one service container,
 conditional requests and gzip for text files. The container has a read-only root, its own network,
 and the volume directory of the daemon mounted read-only. It publishes a
 port that Docker selects on `127.0.0.1` of the Docker host, and nginx refuses
-a request without the key that the server sends. The server must therefore
-run on the Docker host. The server creates and starts the container at
-startup and when a request finds it missing or stopped. Set `--share-image`,
+a request without the key that the server sends. The server creates and
+starts the container at startup and when a request finds it missing or
+stopped. At startup it also checks that nginx answers, and logs a warning if
+it does not.
+
+By default the server must run on the Docker host. If the Docker daemon is on
+another host, set where Docker publishes nginx and where the server reaches
+it. Links always go to the server; these settings change only the path from
+the server to nginx.
+
+```ini
+share_publish = 10.0.0.5:8081
+share_upstream = https://docker-host.internal:8443
+```
+
+`share_publish` is `ADDRESS` or `ADDRESS:PORT` on the Docker host. Without a
+port, Docker selects one. `share_upstream` is the URL of nginx as the server
+sees it, for example a reverse proxy or a tunnel; it can have a path prefix.
+Without it, the server connects to the published address. The server sends
+the key in a header of each request. Protect that path with TLS, a tunnel or
+a private network when the port is not on the loopback address. Set `--share-image`,
 `DOCKER_TINY_MCP_SHARE_IMAGE`, or `share_image` in the config file to choose
 its image, `nginx:alpine` by default. The server pulls the image if it is
 missing. `share` refuses a volume that has a non-local driver or mount

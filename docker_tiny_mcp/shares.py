@@ -15,7 +15,7 @@ import posixpath
 import secrets
 import time
 from collections.abc import AsyncIterator, Iterable, Mapping
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
@@ -30,84 +30,6 @@ from yarl import URL
 from .errors import Conflict, NotFound, Trouble, Unreachable, clear
 
 log = logging.getLogger(__name__)
-
-SHARE_PATH = "/s"
-READER_NAME = "docker-tiny-mcp-share"
-READER_PORT = "8080/tcp"
-KEY_HEADER = "X-Share-Key"
-CONFIG_LABEL = "docker-tiny-mcp.share-config"
-CHUNK = 64 * 1024
-# A large file has no total time limit. A silent container still fails.
-READ_TIMEOUT = ClientTimeout(total=None, sock_connect=5, sock_read=60)
-# nginx answers these for a file. Each other status means that there is no file to send.
-FILE_STATUSES = (200, 206, 304, 416)
-REQUEST_HEADERS = ("Range", "If-Range", "If-None-Match", "If-Modified-Since", "Accept-Encoding")
-RESPONSE_HEADERS = (
-    "Content-Length",
-    "Content-Range",
-    "Content-Encoding",
-    "ETag",
-    "Last-Modified",
-    "Accept-Ranges",
-    "Vary",
-)
-
-# `disable_symlinks` refuses each path that has a symbolic link, so a link in
-# a volume cannot name a file of another volume. The workers run as root with
-# only CAP_DAC_READ_SEARCH, because volume files can belong to each user.
-# A request without the key gets 401: the published port is open to each
-# process on the Docker host.
-# nginx compresses text files, so the server sends its data unchanged. nginx
-# selects the files by the type that it derives from the file name.
-NGINX_CONF = """
-user root;
-worker_processes 1;
-pid /tmp/nginx.pid;
-error_log stderr warn;
-events { worker_connections 256; }
-http {
-    access_log off;
-    server_tokens off;
-    sendfile on;
-    include /etc/nginx/mime.types;
-    default_type application/octet-stream;
-    gzip on;
-    gzip_vary on;
-    gzip_min_length 1024;
-    gzip_comp_level 5;
-    gzip_types text/plain text/css text/csv text/xml text/markdown text/javascript
-        application/javascript application/json application/xml application/wasm
-        application/xhtml+xml image/svg+xml;
-    client_body_temp_path /tmp/body;
-    proxy_temp_path /tmp/proxy;
-    fastcgi_temp_path /tmp/fastcgi;
-    uwsgi_temp_path /tmp/uwsgi;
-    scgi_temp_path /tmp/scgi;
-    server {
-        listen 8080;
-        root /volumes;
-        disable_symlinks on;
-        if ($http_x_share_key != "%s") { return 401; }
-    }
-}
-"""
-START = (
-    'printf "%s" "$NGINX_CONF" > /tmp/nginx.conf && exec nginx -c /tmp/nginx.conf -g "daemon off;"'
-)
-
-SCHEMA = (
-    """
-    CREATE TABLE IF NOT EXISTS docker_shares (
-        token      TEXT PRIMARY KEY,
-        volume     TEXT NOT NULL,
-        path       TEXT NOT NULL,
-        mime_type  TEXT NOT NULL,
-        expires_at INTEGER NOT NULL
-    )
-    """,
-    "CREATE INDEX IF NOT EXISTS docker_shares_volume ON docker_shares (volume)",
-    "CREATE INDEX IF NOT EXISTS docker_shares_expiry ON docker_shares (expires_at)",
-)
 
 
 class VolumeMissing(NotFound):
@@ -126,6 +48,20 @@ class Share:
 class Shares:
     """Share records in the state database. Without a database, no share exists."""
 
+    SCHEMA = (
+        """
+        CREATE TABLE IF NOT EXISTS docker_shares (
+            token      TEXT PRIMARY KEY,
+            volume     TEXT NOT NULL,
+            path       TEXT NOT NULL,
+            mime_type  TEXT NOT NULL,
+            expires_at INTEGER NOT NULL
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS docker_shares_volume ON docker_shares (volume)",
+        "CREATE INDEX IF NOT EXISTS docker_shares_expiry ON docker_shares (expires_at)",
+    )
+
     def __init__(self, storage: SqliteStorage | None = None) -> None:
         self.storage = storage
         self.ready = False
@@ -134,7 +70,7 @@ class Shares:
         if self.storage is None:
             raise Conflict("this server does not share files")
         if not self.ready:
-            for statement in SCHEMA:
+            for statement in self.SCHEMA:
                 async with self.storage.execute(statement):
                     pass
             self.ready = True
@@ -203,24 +139,94 @@ def inside(volume: str, path: str) -> str:
     return f"/{volume}/_data{relative}"
 
 
-def located(raw: Mapping[str, Any]) -> tuple[URL, str]:
-    """Read the published address and the key from the details of the running container."""
-    try:
-        published = raw["NetworkSettings"]["Ports"][READER_PORT][0]["HostPort"]
-        env = dict(item.split("=", 1) for item in raw["Config"]["Env"])
-        return URL.build(scheme="http", host="127.0.0.1", port=int(published)), env["SHARE_KEY"]
-    except (KeyError, IndexError, TypeError, ValueError) as error:
-        raise Trouble("the share container has no published port or no key") from error
+def binding(publish: str) -> dict[str, str]:
+    """Read `ADDRESS[:PORT]` as a Docker port binding. Without a port, Docker selects one.
+
+    An IPv6 address with a port has brackets: `[::1]:8081`.
+    """
+    host, port = publish, ""
+    if publish.startswith("["):
+        host, _, port = publish[1:].partition("]")
+        port = port.removeprefix(":")
+    elif publish.count(":") == 1:
+        host, _, port = publish.partition(":")
+    if not host or (port and not (port.isdigit() and 0 < int(port) < 65536)):
+        raise ValueError(f"share publish must be ADDRESS or ADDRESS:PORT, not {publish!r}")
+    return {"HostIp": host, "HostPort": port}
 
 
 class VolumeReader:
     """Read volume files through the nginx container."""
 
-    def __init__(self, client: Docker, image: str) -> None:
+    NAME = "docker-tiny-mcp-share"
+    PORT = "8080/tcp"
+    KEY_HEADER = "X-Share-Key"
+    CONFIG_LABEL = "docker-tiny-mcp.share-config"
+    # A large file has no total time limit. A silent container still fails.
+    READ_TIMEOUT = ClientTimeout(total=None, sock_connect=5, sock_read=60)
+    #: Seconds between two attempts to connect, times the attempt number.
+    retry_delay = 0.2
+
+    # `disable_symlinks` refuses each path that has a symbolic link, so a link in
+    # a volume cannot name a file of another volume. The workers run as root with
+    # only CAP_DAC_READ_SEARCH, because volume files can belong to each user.
+    # A request without the key gets 401: the published port is open to each
+    # process on the Docker host.
+    # nginx compresses text files, so the server sends its data unchanged. nginx
+    # selects the files by the type that it derives from the file name.
+    NGINX_CONF = """
+    user root;
+    worker_processes 1;
+    pid /tmp/nginx.pid;
+    error_log stderr warn;
+    events { worker_connections 256; }
+    http {
+        access_log off;
+        server_tokens off;
+        sendfile on;
+        include /etc/nginx/mime.types;
+        default_type application/octet-stream;
+        gzip on;
+        gzip_vary on;
+        gzip_min_length 1024;
+        gzip_comp_level 5;
+        gzip_types text/plain text/css text/csv text/xml text/markdown text/javascript
+            application/javascript application/json application/xml application/wasm
+            application/xhtml+xml image/svg+xml;
+        client_body_temp_path /tmp/body;
+        proxy_temp_path /tmp/proxy;
+        fastcgi_temp_path /tmp/fastcgi;
+        uwsgi_temp_path /tmp/uwsgi;
+        scgi_temp_path /tmp/scgi;
+        server {
+            listen 8080;
+            root /volumes;
+            disable_symlinks on;
+            if ($http_x_share_key != "%s") { return 401; }
+        }
+    }
+    """
+    START = (
+        'printf "%s" "$NGINX_CONF" > /tmp/nginx.conf '
+        '&& exec nginx -c /tmp/nginx.conf -g "daemon off;"'
+    )
+
+    def __init__(
+        self, client: Docker, image: str, *, publish: str = "127.0.0.1", upstream: str = ""
+    ) -> None:
+        """Take where Docker publishes nginx and where this server reaches it.
+
+        `publish` is `ADDRESS[:PORT]` on the Docker host. `upstream` is the URL
+        of nginx as this server sees it; empty means the published address.
+        """
         self.client = client
         self.image = image
-        # A change of the image or of the configuration replaces the container.
-        self.version = hashlib.sha256(f"{image}\n{NGINX_CONF}\n{START}".encode()).hexdigest()[:16]
+        self.binding = binding(publish)
+        self.upstream = upstream
+        # A change of the image, the configuration or the binding replaces the container.
+        self.version = hashlib.sha256(
+            f"{image}\n{self.NGINX_CONF}\n{self.START}\n{publish}".encode()
+        ).hexdigest()[:16]
         self.starting = asyncio.Lock()
         self.cached: tuple[URL, str] | None = None
         self.session: ClientSession | None = None
@@ -229,6 +235,28 @@ class VolumeReader:
         if self.session is not None:
             await self.session.close()
             self.session = None
+
+    def located(self, raw: Mapping[str, Any]) -> tuple[URL, str]:
+        """Read the address and the key of nginx from the details of the running container.
+
+        A configured upstream replaces the published address. Without one, the
+        address is the published one, or the loopback address if Docker publishes
+        the port on each address of its host.
+        """
+        try:
+            env = dict(item.split("=", 1) for item in raw["Config"]["Env"])
+            if self.upstream:
+                return URL(self.upstream), env["SHARE_KEY"]
+            published = raw["NetworkSettings"]["Ports"][self.PORT][0]
+            host = published.get("HostIp") or "127.0.0.1"
+            if host in ("0.0.0.0", "::"):
+                host = "127.0.0.1"
+            return (
+                URL.build(scheme="http", host=host, port=int(published["HostPort"])),
+                env["SHARE_KEY"],
+            )
+        except (KeyError, IndexError, TypeError, ValueError) as error:
+            raise Trouble("the share container has no published port or no key") from error
 
     async def create(self) -> DockerContainer:
         info = await self.client.system.info()
@@ -244,48 +272,48 @@ class VolumeReader:
             await self.client.images.pull(self.image)
         try:
             # A network of its own: no other container can connect to nginx.
-            await self.client.networks.create({"Name": READER_NAME, "Driver": "bridge"})
+            await self.client.networks.create({"Name": self.NAME, "Driver": "bridge"})
         except DockerError as error:
             if error.status != 409:
                 raise
         key = secrets.token_urlsafe(32)
         config: dict[str, Any] = {
             "Image": self.image,
-            "Entrypoint": ["sh", "-c", START],
+            "Entrypoint": ["sh", "-c", self.START],
             "Cmd": [],
-            "Env": [f"NGINX_CONF={NGINX_CONF % key}", f"SHARE_KEY={key}"],
-            "ExposedPorts": {READER_PORT: {}},
+            "Env": [f"NGINX_CONF={self.NGINX_CONF % key}", f"SHARE_KEY={key}"],
+            "ExposedPorts": {self.PORT: {}},
             "Labels": {
                 "description": "Serves the files that the docker-tiny-mcp share tool publishes.",
-                CONFIG_LABEL: self.version,
+                self.CONFIG_LABEL: self.version,
             },
             "HostConfig": {
                 "Init": True,
                 "ReadonlyRootfs": True,
-                "NetworkMode": READER_NAME,
+                "NetworkMode": self.NAME,
                 "CapDrop": ["ALL"],
                 "CapAdd": ["DAC_READ_SEARCH"],
                 "Tmpfs": {"/tmp": "rw,nosuid,size=16m"},
                 "Binds": [f"{root}/volumes:/volumes:ro"],
-                # Docker selects a free port. Only the Docker host can connect to it.
-                "PortBindings": {READER_PORT: [{"HostIp": "127.0.0.1", "HostPort": ""}]},
+                # By default, Docker selects a free port on the loopback address.
+                "PortBindings": {self.PORT: [self.binding]},
                 "RestartPolicy": {"Name": "unless-stopped"},
             },
         }
         try:
-            return await self.client.containers.create(config, name=READER_NAME)
+            return await self.client.containers.create(config, name=self.NAME)
         except DockerError as error:
             # Another worker made the container between the check and this call.
             if error.status != 409:
                 raise
-            return self.client.containers.container(READER_NAME)
+            return self.client.containers.container(self.NAME)
 
     async def address(self) -> tuple[URL, str]:
         """Give the address and the key of nginx. Create or start the container if necessary."""
         if self.cached is not None:
             return self.cached
         async with self.starting, clear("preparing the share container"):
-            container = self.client.containers.container(READER_NAME)
+            container = self.client.containers.container(self.NAME)
             try:
                 raw: dict[str, Any] | None = await container.show()
             except DockerError as error:
@@ -294,7 +322,7 @@ class VolumeReader:
                 raw = None
             if (
                 raw
-                and ((raw.get("Config") or {}).get("Labels") or {}).get(CONFIG_LABEL)
+                and ((raw.get("Config") or {}).get("Labels") or {}).get(self.CONFIG_LABEL)
                 != self.version
             ):
                 await container.delete(force=True)
@@ -305,7 +333,7 @@ class VolumeReader:
                 await container.start()
                 # Docker publishes the port when the container starts.
                 raw = await container.show()
-            self.cached = located(raw)
+            self.cached = self.located(raw)
             return self.cached
 
     async def check_volume(self, volume: str) -> None:
@@ -323,31 +351,36 @@ class VolumeReader:
             raise Conflict(f"volume {volume} has a driver or mount options that share cannot read")
 
     @asynccontextmanager
-    async def request(
-        self, method: str, volume: str, path: str, headers: Mapping[str, str] | None = None
+    async def send(
+        self, method: str, target: str, headers: Mapping[str, str] | None = None
     ) -> AsyncIterator[ClientResponse]:
-        """Send one request for a volume file to nginx.
+        """Send one request to nginx.
 
         Try again while nginx starts, and after another worker replaced the
         container, which changes the port and the key.
         """
-        target = inside(volume, path)
         if self.session is None:
-            self.session = ClientSession(timeout=READ_TIMEOUT, auto_decompress=False)
+            self.session = ClientSession(timeout=self.READ_TIMEOUT, auto_decompress=False)
         response = None
+        base = None
         for attempt in range(6):
             base, key = await self.address()
             try:
                 response = await self.session.request(
                     method,
-                    base.with_path(target),
+                    # The upstream can have a path prefix of a reverse proxy.
+                    base.with_path(base.path.rstrip("/") + target),
                     # Without this default, the HTTP client asks for compressed data.
-                    headers={"Accept-Encoding": "identity", **(headers or {}), KEY_HEADER: key},
+                    headers={
+                        "Accept-Encoding": "identity",
+                        **(headers or {}),
+                        self.KEY_HEADER: key,
+                    },
                     allow_redirects=False,
                 )
             except ClientConnectionError:
                 self.cached = None
-                await asyncio.sleep(0.2 * attempt)
+                await asyncio.sleep(self.retry_delay * attempt)
                 continue
             if response.status != 401:
                 break
@@ -356,14 +389,25 @@ class VolumeReader:
             self.cached = None
         if response is None:
             raise Unreachable(
-                "the share container does not answer on the loopback address. "
-                "The server must run on the Docker host."
+                f"nginx of the share container does not answer at {base}. If the Docker "
+                "daemon is on another host, set --share-publish and --share-upstream."
             )
         try:
             yield response
         finally:
             # Close the connection: the caller can stop before the end of the file.
             response.close()
+
+    def request(
+        self, method: str, volume: str, path: str, headers: Mapping[str, str] | None = None
+    ) -> AbstractAsyncContextManager[ClientResponse]:
+        """Send one request for a volume file to nginx."""
+        return self.send(method, inside(volume, path), headers)
+
+    async def probe(self) -> None:
+        """Check that this server reaches nginx and that nginx accepts the key."""
+        async with self.send("HEAD", "/"):
+            pass
 
     async def size(self, volume: str, path: str) -> int:
         """Check that the path is a regular file in the volume and return its size."""
@@ -385,6 +429,21 @@ class Sharing:
     shares: Shares
     reader: VolumeReader
 
+    PATH = "/s"
+    CHUNK = 64 * 1024
+    # nginx answers these for a file. Each other status means that there is no file to send.
+    FILE_STATUSES = (200, 206, 304, 416)
+    REQUEST_HEADERS = ("Range", "If-Range", "If-None-Match", "If-Modified-Since", "Accept-Encoding")
+    RESPONSE_HEADERS = (
+        "Content-Length",
+        "Content-Range",
+        "Content-Encoding",
+        "ETag",
+        "Last-Modified",
+        "Accept-Ranges",
+        "Vary",
+    )
+
     def link(self, request: web.Request, share: Share) -> str:
         """Build the public link from the URL at which the client reached this server."""
         url = request.url.origin()
@@ -392,10 +451,10 @@ class Sharing:
         forwarded = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
         if forwarded in ("http", "https"):
             url = url.with_scheme(forwarded)
-        return str(url.with_path(f"{SHARE_PATH}/{share.token}"))
+        return str(url.with_path(f"{self.PATH}/{share.token}"))
 
     def setup(self, app: web.Application) -> None:
-        app.router.add_get(SHARE_PATH + "/{token}", self.download)
+        app.router.add_get(self.PATH + "/{token}", self.download)
 
     async def download(self, request: web.Request) -> web.StreamResponse:
         """Pass a request for a shared file to nginx. The token is the only credential."""
@@ -419,21 +478,21 @@ class Sharing:
             "Cache-Control": "private, no-cache",
         }
         wanted = {
-            name: request.headers[name] for name in REQUEST_HEADERS if name in request.headers
+            name: request.headers[name] for name in self.REQUEST_HEADERS if name in request.headers
         }
         response: web.StreamResponse | None = None
         try:
             async with self.reader.request(
                 request.method, share.volume, share.path, wanted
             ) as found:
-                if found.status not in FILE_STATUSES:
+                if found.status not in self.FILE_STATUSES:
                     if found.status == 404:
                         await self.reader.check_volume(share.volume)
                     raise NotFound(f"nginx answered {found.status}")
                 headers.update(
                     {
                         name: found.headers[name]
-                        for name in RESPONSE_HEADERS
+                        for name in self.RESPONSE_HEADERS
                         if name in found.headers
                     }
                 )
@@ -442,7 +501,7 @@ class Sharing:
                 response = web.StreamResponse(status=found.status, headers=headers)
                 await response.prepare(request)
                 if request.method != "HEAD":
-                    async for chunk in found.content.iter_chunked(CHUNK):
+                    async for chunk in found.content.iter_chunked(self.CHUNK):
                         await response.write(chunk)
         except VolumeMissing:
             await self.shares.forget_volumes([share.volume])
@@ -456,19 +515,20 @@ class Sharing:
         return response
 
     async def start(self) -> None:
-        """Start the share container. A failure is logged; each use tries again."""
+        """Start the share container and check its address.
+
+        A failure is logged; each use tries again.
+        """
         try:
-            await self.reader.address()
+            await self.reader.probe()
         except (Trouble, DockerError, OSError) as error:
-            log.warning("the share container did not start: %s", error)
+            log.warning("share is not ready: %s", error)
 
     async def close(self) -> None:
         await self.reader.close()
 
 
 __all__ = [
-    "READER_NAME",
-    "SHARE_PATH",
     "Share",
     "Shares",
     "Sharing",
