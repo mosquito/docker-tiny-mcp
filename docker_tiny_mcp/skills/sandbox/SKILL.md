@@ -99,7 +99,7 @@ volumes, containers = await asyncio.gather(tools.volumes(), tools.containers(all
 }
 ```
 
-A tool that asks for confirmation cannot ask inside a program. The call fails
-with `ToolError`. Call that tool directly. A timeout or an error does not undo
-the changes that the program already made, so check the state before you
-retry.
+A tool that asks for confirmation also asks inside a program. The program
+continues after the user answers. A refusal stops only that call, so check each
+result before the next step. A timeout or an error does not undo the changes
+that the program already made, so check the state before you retry.

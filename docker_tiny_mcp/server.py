@@ -55,7 +55,8 @@ SHARE_INSTRUCTIONS = (
 CODE_MODE_INSTRUCTIONS = (
     "\n\nTo combine several calls or to return only part of a large result, use "
     "`code_mode` with a Python program. Read `code-mode://guide` first. A tool that "
-    "asks for confirmation cannot ask inside a program; call that tool directly."
+    "asks for confirmation also asks inside a program; the program continues after "
+    "the answer."
 )
 
 READS = Hint.READ_ONLY | Hint.IDEMPOTENT
