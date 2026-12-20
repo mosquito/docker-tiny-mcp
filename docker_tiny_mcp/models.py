@@ -286,11 +286,20 @@ class PruneRequest(BaseModel):
     )
 
 
-class FixedNetworkPruneRequest(PruneRequest):
+# Arguments of `prune` when the server fixes the network. It does not offer networks.
+# It is not a subclass of PruneRequest, because a subclass cannot narrow a field type.
+class FixedNetworkPruneRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     what: Literal["containers", "images", "volumes"] = Field(
         description="Which kind of unused thing to remove."
+    )
+    dangling_only: bool = Field(
+        True,
+        description=(
+            "For images: remove only untagged ones. False removes every image "
+            "no container uses, which is far more."
+        ),
     )
 
 

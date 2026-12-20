@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from asyncio import CancelledError, TimeoutError
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from time import monotonic
@@ -80,7 +80,7 @@ async def images(client: Docker) -> list[dict[str, Any]]:
 
 
 @asynccontextmanager
-async def reserve(store: SessionStore, kind: str, name: str) -> AsyncIterator[None]:
+async def reserve(store: SessionStore, kind: str, name: str) -> AsyncGenerator[None, None]:
     """Exclude concurrent writes across workers that share a session store."""
     # A line break keeps this key out of MCP session headers.
     key = f"docker-tiny-mcp\n{kind}:{name}"
@@ -102,7 +102,7 @@ async def reserve(store: SessionStore, kind: str, name: str) -> AsyncIterator[No
 @asynccontextmanager
 async def image_tag(
     client: Docker, store: SessionStore, name: str
-) -> AsyncIterator[dict[str, Any] | None]:
+) -> AsyncGenerator[dict[str, Any] | None, None]:
     """Reserve the tag and the image that can lose that tag."""
     async with reserve(store, "image tag", name), clear("checking the image tag", subject=name):
         try:

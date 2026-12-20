@@ -14,7 +14,7 @@ import logging
 import posixpath
 import secrets
 import time
-from collections.abc import AsyncIterator, Iterable, Mapping
+from collections.abc import AsyncGenerator, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
@@ -353,7 +353,7 @@ class VolumeReader:
     @asynccontextmanager
     async def send(
         self, method: str, target: str, headers: Mapping[str, str] | None = None
-    ) -> AsyncIterator[ClientResponse]:
+    ) -> AsyncGenerator[ClientResponse, None]:
         """Send one request to nginx.
 
         Try again while nginx starts, and after another worker replaced the

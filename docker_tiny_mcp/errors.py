@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 
 from aiodocker.exceptions import DockerError
@@ -50,7 +50,7 @@ def said(error: DockerError) -> str:
 
 
 @asynccontextmanager
-async def clear(doing: str, *, subject: str = "") -> AsyncIterator[None]:
+async def clear(doing: str, *, subject: str = "") -> AsyncGenerator[None, None]:
     """Translate Docker errors. doing is a present-participle action; subject identifies its
     target.
     """
