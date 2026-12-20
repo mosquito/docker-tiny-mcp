@@ -279,8 +279,11 @@ The program runs in [Monty](https://github.com/pydantic/monty), a sandbox
 interpreter for a subset of Python, in a separate worker process. It has no
 direct access to host files, processes or the network. Each call in the program
 uses the permissions and the confirmation settings of the caller. A tool that
-asks for confirmation cannot ask inside a program: the call fails and tells the
-agent to call the tool directly. Read `code-mode://guide` for the program
+asks for confirmation also asks inside a program: the client gets the question
+on the `code_mode` call, and the program continues after the answer. A refusal
+stops only that call. The program timer stops while the user decides. On
+protocol revision `2026-07-28`, the paused program stays available for 60
+seconds. Read `code-mode://guide` for the program
 interface and the limits. Add `?tools=native` or `?tools=code` to the endpoint
 URL to show a client only the Docker tools or only `code_mode`. See
 [Code Mode](https://mosquito.github.io/aiohttp-tiny-mcp/guide/code-mode.html).

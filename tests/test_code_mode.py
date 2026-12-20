@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 from aiohttp import web
-from aiohttp_tiny_mcp import Client, Endpoint, Registry, elicit_accept
+from aiohttp_tiny_mcp import Client, Endpoint, Registry, elicit_accept, elicit_decline
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore
 from aiohttp_tiny_mcp.testing import connect
@@ -40,6 +40,13 @@ except ToolError as error:
 result
 """
 
+REMOVE_TWO = """
+import asyncio
+import tools
+
+await asyncio.gather(tools.remove(container="cache"), tools.remove(container="worker"))
+"""
+
 
 def registry_with(storage, client, policy: Policy) -> Registry:
     return build(
@@ -70,21 +77,41 @@ async def test_a_program_combines_tools_and_resources(storage, client):
     }
 
 
-async def test_a_tool_that_asks_does_not_run_inside_a_program(storage, client, fake):
+async def test_a_tool_that_asks_runs_inside_a_program_after_a_yes(storage, client, fake):
     asked = []
 
     async def answer(request):
-        asked.append(request)
+        asked.append(request["params"]["message"])
         return elicit_accept({"confirmed": True})
 
     async with connect(registry_with(storage, client, Policy()), on_ask=answer) as caller:
         result = await caller.call_tool("code_mode", {"code": REMOVE})
-        assert not result.is_error
-        assert result.structured_content.startswith("refused: This operation needs input.")
-        assert asked == [] and fake.removed == []
-        # The same tool runs after the direct call gets the confirmation.
-        direct = await caller.call_tool("remove", {"container": "cache"})
-        assert not direct.is_error and len(asked) == 1
+    assert result.structured_content == "removed cache"
+    assert asked == ["Remove container cache? This cannot be undone."]
+    assert len(fake.removed) == 1
+
+
+async def test_a_refusal_inside_a_program_stops_only_that_call(storage, client, fake):
+    asked = []
+
+    async def answer(request):
+        asked.append(request["params"]["message"])
+        # Refuse the second container only.
+        return elicit_decline() if len(asked) == 2 else elicit_accept({"confirmed": True})
+
+    async with connect(registry_with(storage, client, Policy()), on_ask=answer) as caller:
+        result = await caller.call_tool("code_mode", {"code": REMOVE_TWO})
+    assert result.structured_content == ["removed cache", "not removed: decline"]
+    assert len(asked) == 2 and len(fake.removed) == 1
+
+
+async def test_a_client_that_cannot_answer_gets_the_question(storage, client, fake):
+    async with connect(registry_with(storage, client, Policy())) as caller:
+        result = await caller.call_tool("code_mode", {"code": REMOVE})
+    assert result["resultType"] == "input_required"
+    [request] = result["inputRequests"].values()
+    assert request["params"]["message"] == "Remove container cache? This cannot be undone."
+    assert fake.removed == []
 
 
 async def test_a_tool_that_does_not_ask_runs_inside_a_program(storage, client, fake):
