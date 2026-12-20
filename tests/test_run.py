@@ -13,7 +13,7 @@ from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore
 from aiohttp_tiny_mcp.testing import connect
 
-from docker_tiny_mcp.__main__ import Parser, assemble
+from docker_tiny_mcp.__main__ import Parser, assemble, background
 from docker_tiny_mcp.consent import Confirmation, Policy
 from docker_tiny_mcp.events import watch
 from docker_tiny_mcp.runs import Runs
@@ -261,3 +261,130 @@ async def test_each_mode_offers_run_with_the_arguments_of_create(docker_url, tmp
         await registry.aclose()
         await docker.close()
         await storage.close()
+
+
+class Server:
+    """One server process: the registry of `assemble` with the jobs of `background`."""
+
+    def __init__(self, docker_url: str, state, fake, *extra: str) -> None:
+        self.arguments = ["--docker-url", docker_url, "--state", str(state), "--no-share", *extra]
+        self.fake = fake
+
+    async def __aenter__(self) -> Registry:
+        parsed = Parser().parse_args(self.arguments)
+        self.registry, self.storage, self.docker, sharing = assemble(parsed)
+        self.jobs = await background(self.registry, self.storage, self.docker, sharing)
+        return self.registry
+
+    async def __aexit__(self, *error) -> None:
+        # End the event stream of this process, so it does not take the events of the next one.
+        self.fake.live.put_nowait(None)
+        await asyncio.sleep(0.05)
+        for job in self.jobs:
+            job.cancel()
+        await asyncio.gather(*self.jobs, return_exceptions=True)
+        await self.registry.aclose()
+        await self.docker.close()
+        await self.storage.close()
+        while not self.fake.live.empty():
+            self.fake.live.get_nowait()
+
+
+async def final(registry: Registry, task_id: str, seconds: float = 5):
+    """Wait until the task has its permanent state, and give its record."""
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        record = await registry.tasks.find(task_id)
+        assert record is not None
+        if record.status.is_final():
+            return record
+        await asyncio.sleep(0.02)
+    raise AssertionError(f"the task is still {record.status.value}")
+
+
+async def run_job(registry: Registry, **more) -> str:
+    async with connect(registry) as caller:
+        started = await caller.call_tool("run", {**JOB, **more})
+    assert not started.is_error, started.content[0].text
+    return started.structured_content["taskId"]
+
+
+MODES = pytest.mark.parametrize("mode", [[], ["--stdio"]], ids=["http", "stdio"])
+
+
+@MODES
+async def test_a_task_continues_after_a_server_restart(docker_url, tmp_path, fake, mode):
+    state = tmp_path / "state.sqlite3"
+    async with Server(docker_url, state, fake, *mode) as registry:
+        task_id = await run_job(registry)
+
+    assert fake.stopped == []
+    async with Server(docker_url, state, fake, *mode) as registry:
+        await asyncio.sleep(0.2)
+        record = await registry.tasks.find(task_id)
+        # The stop of the server did not cancel the task.
+        assert record is not None and record.status.value == "working"
+        fake.finish("job", 5)
+        record = await final(registry, task_id)
+
+    assert record.status.value == "completed"
+    assert record.result["structuredContent"]["exit_code"] == 5
+
+
+@MODES
+async def test_a_container_that_exited_without_the_server_completes_its_task(
+    docker_url, tmp_path, fake, mode
+):
+    state = tmp_path / "state.sqlite3"
+    async with Server(docker_url, state, fake, *mode) as registry:
+        task_id = await run_job(registry)
+    fake.finish("job", 7)
+    fake.live.get_nowait()
+
+    async with Server(docker_url, state, fake, *mode) as registry:
+        record = await final(registry, task_id)
+
+    assert record.result["structuredContent"] == {
+        "container": "job",
+        "id": fake.find("job")[:12],
+        "exit_code": 7,
+        "timed_out": False,
+    }
+    assert fake.stopped == []
+
+
+@MODES
+async def test_a_time_limit_that_ended_without_the_server_stops_the_container(
+    docker_url, tmp_path, fake, mode
+):
+    state = tmp_path / "state.sqlite3"
+    async with Server(docker_url, state, fake, *mode) as registry:
+        task_id = await run_job(registry, seconds=1)
+    await asyncio.sleep(1.1)
+    assert fake.stopped == []
+
+    async with Server(docker_url, state, fake, *mode) as registry:
+        record = await final(registry, task_id)
+
+    assert fake.stopped == [fake.find("job")]
+    assert record.result["structuredContent"]["timed_out"] is True
+
+
+@MODES
+async def test_a_container_without_a_task_record_stays_as_it_was(docker_url, tmp_path, fake, mode):
+    async with Server(docker_url, tmp_path / "first.sqlite3", fake, *mode) as registry:
+        await run_job(registry)
+    identity = fake.find("job")
+
+    # The new state file has no record of the task.
+    server = Server(docker_url, tmp_path / "second.sqlite3", fake, *mode)
+    async with server as registry:
+        runs = runs_of(registry)
+        for _ in range(100):
+            if identity in runs.settled:
+                break
+            await asyncio.sleep(0.02)
+        assert identity in runs.settled
+        assert not any(job.done() for job in server.jobs)
+
+    assert fake.containers[identity]["State"] == "running" and fake.stopped == []
