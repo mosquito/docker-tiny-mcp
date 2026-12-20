@@ -3,7 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import re
 import time
+from pathlib import Path
 
 import jwt
 import pytest
@@ -14,14 +17,17 @@ from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore
 from aiohttp_tiny_mcp.testing import connect
 
+import docker_tiny_mcp
 from docker_tiny_mcp.__main__ import Parser, assemble, authentication, background
 from docker_tiny_mcp.consent import Confirmation, Policy
 from docker_tiny_mcp.events import watch
+from docker_tiny_mcp.models import LogRequest, UnprivilegedRunRequest
 from docker_tiny_mcp.runs import Runs
 from docker_tiny_mcp.server import build
 
 MODERN = AdapterSet.default().by_version["2026-07-28"]
 LEGACY = AdapterSet.default().by_version["2025-11-25"]
+SKILL = Path(docker_tiny_mcp.__file__).parent / "skills" / "sandbox" / "SKILL.md"
 JOB = {"image": "redis:7", "name": "job", "command": ["make", "test"]}
 
 
@@ -540,3 +546,25 @@ async def test_another_caller_cannot_cancel_the_task(storage, client, fake):
 
     assert record.status.value == "working"
     assert fake.stopped == []
+
+
+async def test_the_instructions_and_the_skill_describe_run(registry):
+    section = SKILL.read_text().split("## Run a long command")[1].split("\n## ")[0]
+    for text in (registry.instructions, section):
+        for word in ("`run`", "task", "`logs`", "ancel the task", "emove"):
+            assert word in text, word
+
+    run, get, *logs = [json.loads(block) for block in re.findall(r"```json\n(.*?)\n```", section)]
+    # The examples agree with the schemas of the tools, also in the strictest mode.
+    assert UnprivilegedRunRequest.model_validate(run).seconds == 3600
+    async with connect(registry) as caller:
+        tools = {tool.name: tool for tool in await caller.list_tools()}
+    assert set(get) <= set(tools["mcp_task_get"].input_schema["properties"])
+    assert [LogRequest.model_validate(example).container for example in logs] == [
+        "CONTAINER_NAME",
+        "CONTAINER_NAME",
+    ]
+    for name in ("mcp_task_get", "mcp_task_cancel", "logs", "remove"):
+        assert name in tools
+    for field in ("container", "id", "exit_code", "timed_out"):
+        assert f"`{field}`" in section

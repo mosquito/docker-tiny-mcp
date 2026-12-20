@@ -57,6 +57,56 @@ Stop running temporary containers and remove the containers you created by
 ID. Keep the named volume. Record its name and the output paths so a later
 session can mount it and use the files again.
 
+## Run a long command
+
+`exec` waits for the command and permits at most 600 seconds. A `code_mode`
+program also has a time limit. For a build, a test run or other long work, use
+`run`. It starts a new container for one command and returns a task at once.
+Docker runs the command, so the task continues when your call ended.
+
+`run` takes the arguments of `create` and a required `command`. Mount the work
+volume and write the artifacts to it, because the file system of the container
+is not shared. Set `seconds` to stop the container after that time. Without
+`seconds`, the command has no time limit.
+
+```json
+{"image":"BUILD_IMAGE","command":["make","test"],"volumes":["report-work:/work:rw"],"workdir":"/work","seconds":3600}
+```
+
+The status message of the returned task names the container and its ID. Keep
+the task ID and the container name.
+
+Read the result through the task. If your client has no task support, call
+`mcp_task_get`. It waits up to `wait` seconds and tells you when the task is
+still working:
+
+```json
+{"task_id":"TASK_ID","wait":60}
+```
+
+The result gives `container`, `id`, `exit_code` and `timed_out`. It holds no
+output. A command that failed is a result with its exit code, not an error.
+`timed_out` is true when the server stopped the container at `seconds`.
+
+Read the output with `logs` and the container name. This also works while the
+task is working. Use `contains` to keep only the lines you need, and pass the
+returned `cursor` as `since` to read only what is new:
+
+```json
+{"container":"CONTAINER_NAME","stream":"stderr","contains":"error"}
+```
+
+```json
+{"container":"CONTAINER_NAME","since":"CURSOR"}
+```
+
+To stop the work, cancel the task: use the task support of your client or
+`mcp_task_cancel` with the task ID. The server then stops the container.
+
+The container stays after the task ends or is cancelled, so its output is
+still readable. Remove it by ID when you have what you need. Keep the named
+volume.
+
 ## Give the user a file
 
 If the server offers `share`, use it to give the user an artifact such as a

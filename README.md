@@ -245,6 +245,7 @@ new container, and the server completes the task when the container exits. The
 task status names the container. The task result gives the exit code and no
 output: read the output with `logs`, also while the task is working. The
 container stays after the task. `seconds` stops the container after that time.
+Cancel the task to stop the container.
 
 Call `read` with `container` and an absolute `path`. It returns UTF-8 text,
 an image block, or an embedded resource with the binary file. The server
