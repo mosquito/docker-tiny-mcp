@@ -5,15 +5,16 @@ from __future__ import annotations
 import asyncio
 import time
 
+import jwt
 import pytest
-from aiohttp import web
-from aiohttp_tiny_mcp import Client, Endpoint, Registry, elicit_decline
+from aiohttp import ClientSession, web
+from aiohttp_tiny_mcp import Client, ClientError, Endpoint, Registry, elicit_decline
 from aiohttp_tiny_mcp.extensions.tasks import TASKS_EXTENSION, Tasks
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore
 from aiohttp_tiny_mcp.testing import connect
 
-from docker_tiny_mcp.__main__ import Parser, assemble, background
+from docker_tiny_mcp.__main__ import Parser, assemble, authentication, background
 from docker_tiny_mcp.consent import Confirmation, Policy
 from docker_tiny_mcp.events import watch
 from docker_tiny_mcp.runs import Runs
@@ -388,3 +389,154 @@ async def test_a_container_without_a_task_record_stays_as_it_was(docker_url, tmp
         assert not any(job.done() for job in server.jobs)
 
     assert fake.containers[identity]["State"] == "running" and fake.stopped == []
+
+
+async def test_a_cancelled_task_stops_its_container(url, registry, fake):
+    async with Client(url, LEGACY) as caller:
+        await caller.initialize()
+        started = await caller.call_tool("run", JOB)
+        task_id = started.structured_content["taskId"]
+        await runs_of(registry).sweep()
+        await caller.call_tool("mcp_task_cancel", {"task_id": task_id})
+        await runs_of(registry).sweep()
+        # A later sweep does not stop the container again.
+        await runs_of(registry).sweep()
+
+    identity = fake.find("job")
+    record = await registry.tasks.find(task_id)
+    assert record.status.value == "cancelled" and record.result is None
+    assert fake.stopped == [identity]
+    assert fake.containers[identity]["State"] == "exited"
+
+
+async def test_a_native_cancellation_stops_the_container_without_a_wait(
+    url, registry, client, fake
+):
+    runs = runs_of(registry)
+    jobs = [asyncio.ensure_future(runs.following())]
+    try:
+        async with Client(url, MODERN, extensions={TASKS_EXTENSION: {}}) as caller:
+            await caller.initialize()
+            started = await caller.call_tool("run", JOB)
+            task = {"taskId": started["taskId"]}
+            await caller.request_method("tasks/cancel", task)
+            cancelled = await caller.request_method("tasks/get", task)
+            # The write of the cancellation wakes the watcher.
+            for _ in range(100):
+                if fake.stopped:
+                    break
+                await asyncio.sleep(0.02)
+    finally:
+        for job in jobs:
+            job.cancel()
+        await asyncio.gather(*jobs, return_exceptions=True)
+
+    identity = fake.find("job")
+    assert cancelled["status"] == "cancelled"
+    assert fake.stopped == [identity] and identity in fake.containers
+
+
+async def test_a_cancellation_after_the_exit_keeps_the_result(url, registry, fake):
+    async with Client(url, LEGACY) as caller:
+        await caller.initialize()
+        started = await caller.call_tool("run", JOB)
+        task_id = started.structured_content["taskId"]
+        fake.finish("job", 2)
+        await runs_of(registry).sweep()
+        late = await caller.call_tool("mcp_task_cancel", {"task_id": task_id})
+        await runs_of(registry).sweep()
+        result = await caller.call_tool("mcp_task_get", {"task_id": task_id})
+
+    assert not late.is_error, late.content[0].text
+    assert result.structured_content["exit_code"] == 2
+    assert fake.stopped == []
+
+
+async def test_a_cancellation_after_the_exit_of_a_working_task_stops_nothing(url, registry, fake):
+    async with Client(url, LEGACY) as caller:
+        await caller.initialize()
+        started = await caller.call_tool("run", JOB)
+        task_id = started.structured_content["taskId"]
+        fake.finish("job", 2)
+        # The watcher did not see the exit before the cancellation.
+        await caller.call_tool("mcp_task_cancel", {"task_id": task_id})
+        await runs_of(registry).sweep()
+
+    assert (await registry.tasks.find(task_id)).status.value == "cancelled"
+    assert fake.stopped == []
+
+
+@pytest.mark.parametrize("mode", [[], ["--stdio"]], ids=["http", "stdio"])
+async def test_a_cancellation_without_the_server_stops_the_container_at_the_start(
+    docker_url, tmp_path, fake, mode
+):
+    state = tmp_path / "state.sqlite3"
+    async with Server(docker_url, state, fake, *mode) as registry:
+        task_id = await run_job(registry)
+
+    # A process without the watcher writes the cancellation to the shared state.
+    arguments = ["--docker-url", docker_url, "--state", str(state), "--no-share", *mode]
+    registry, storage, docker, _ = assemble(Parser().parse_args(arguments))
+    await registry.tasks.cancel(task_id)
+    await registry.aclose()
+    await docker.close()
+    await storage.close()
+    assert fake.stopped == []
+
+    identity = fake.find("job")
+    async with Server(docker_url, state, fake, *mode) as registry:
+        for _ in range(100):
+            if fake.stopped:
+                break
+            await asyncio.sleep(0.02)
+        record = await registry.tasks.find(task_id)
+
+    assert record.status.value == "cancelled"
+    assert fake.stopped == [identity] and identity in fake.containers
+
+
+KEY = "a-pre-shared-key-of-at-least-32-bytes"
+AUDIENCE = "https://docker.example.com/mcp"
+
+
+def bearer(subject: str) -> dict[str, str]:
+    claims = {"sub": subject, "aud": AUDIENCE, "exp": time.time() + 60}
+    return {"Authorization": f"Bearer {jwt.encode(claims, KEY, algorithm='HS256')}"}
+
+
+async def test_another_caller_cannot_cancel_the_task(storage, client, fake):
+    parser = Parser()
+    parser.parse_args(["--jwt-psk", KEY, "--jwt-audience", AUDIENCE])
+    registry = build(
+        Registry(
+            "docker",
+            "0.1.0",
+            hub=SqliteHub(storage, look_again=0.01),
+            session_store=SqliteSessionStore(storage),
+            auth=authentication(parser),
+        ),
+        client,
+    )
+    runner, url = await serve(registry)
+    try:
+        async with ClientSession(headers=bearer("alice")) as http:
+            async with Client(url, LEGACY, session=http) as owner:
+                await owner.initialize()
+                started = await owner.call_tool("run", JOB)
+                task_id = started.structured_content["taskId"]
+        async with ClientSession(headers=bearer("bob")) as http:
+            async with Client(url, LEGACY, session=http) as other:
+                await other.initialize()
+                try:
+                    refused = await other.call_tool("mcp_task_cancel", {"task_id": task_id})
+                    assert refused.is_error
+                except ClientError:
+                    pass
+        await runs_of(registry).sweep()
+        record = await registry.tasks.find(task_id)
+    finally:
+        await runner.cleanup()
+        await registry.aclose()
+
+    assert record.status.value == "working"
+    assert fake.stopped == []

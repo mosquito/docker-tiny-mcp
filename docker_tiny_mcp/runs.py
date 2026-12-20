@@ -17,7 +17,7 @@ from typing import Any
 from aiodocker import Docker
 from aiodocker.containers import DockerContainer
 from aiodocker.exceptions import DockerError
-from aiohttp_tiny_mcp import Registry
+from aiohttp_tiny_mcp import Registry, TaskStatus
 
 from .daemon import name_of
 from .errors import Trouble, clear
@@ -27,7 +27,10 @@ log = logging.getLogger(__name__)
 
 
 class Runs:
-    """Complete the tasks of `run` from the state of their containers."""
+    """Complete the tasks of `run` from the state of their containers.
+
+    Stop the container of a task that was cancelled or that passed its time limit.
+    """
 
     #: The label that holds the task id.
     TASK_LABEL = "docker-tiny-mcp.task"
@@ -102,12 +105,17 @@ class Runs:
         tasks = self.registry.tasks
         identity = str(raw["Id"])
         record = await tasks.find(task_id)
+        name, short = name_of(raw), identity[:12]
+        alive = str(raw.get("State")) in self.ALIVE
+        if record is not None and record.status is TaskStatus.CANCELLED and alive:
+            # The library does not tell the container about a cancellation.
+            async with clear("stopping the container", subject=name):
+                await container.stop()
         if record is None or record.status.is_final():
             # The task expired, or it has its permanent state. The container stays.
             self.settled.add(identity)
             return
-        name, short = name_of(raw), identity[:12]
-        if str(raw.get("State")) in self.ALIVE:
+        if alive:
             deadline = (raw.get("Labels") or {}).get(self.DEADLINE_LABEL)
             if deadline is not None and self.clock() >= float(deadline):
                 async with clear("stopping the container", subject=name):
