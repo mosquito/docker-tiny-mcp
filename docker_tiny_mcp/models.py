@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Annotated, Any, Literal
 
 from aiohttp_tiny_mcp import Text
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 Stream = Literal["stdout", "stderr"]
 MIB = 1024**2
@@ -175,6 +175,57 @@ class UnprivilegedCreateRequest(FixedNetworkCreateRequest):
             "Missing volumes are created with the local driver. Host paths are forbidden."
         ),
     )
+
+
+def require_command(schema: dict[str, Any]) -> None:
+    """Show `command` as a required list in the schema of `run`."""
+    described = schema["properties"]["command"]
+    schema["properties"]["command"] = {
+        "type": "array",
+        "items": {"type": "string"},
+        "title": described.get("title", "Command"),
+        "description": "The command and its arguments, already split.",
+    }
+    schema["required"] = [*schema.get("required", []), "command"]
+
+
+class RunOptions(BaseModel):
+    """What `run` adds to the arguments of `create`. Use it with a create model."""
+
+    model_config = ConfigDict(json_schema_extra=require_command)
+
+    seconds: int | None = Field(
+        None,
+        ge=1,
+        description=(
+            "Stop the container after this time. Without it, the command has no time limit."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def runs_one_command(self) -> RunOptions:
+        """Refuse the arguments with which the container cannot run one command to its end."""
+        if not getattr(self, "command", None):
+            raise ValueError("command is required: `run` runs one command in a new container")
+        if not getattr(self, "start", True):
+            raise ValueError("`run` always starts the container; use `create` with start=false")
+        if getattr(self, "restart", "no") != "no":
+            raise ValueError(
+                "`run` needs restart=no: a container that starts again does not end its task"
+            )
+        return self
+
+
+class RunRequest(RunOptions, CreateRequest):
+    pass
+
+
+class FixedNetworkRunRequest(RunOptions, FixedNetworkCreateRequest):
+    pass
+
+
+class UnprivilegedRunRequest(RunOptions, UnprivilegedCreateRequest):
+    pass
 
 
 class VolumeRef(BaseModel):
@@ -488,6 +539,17 @@ class Created(BaseModel):
     ports: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list, description="What the daemon objected to.")
     note: str | None = None
+
+
+class Ran(BaseModel):
+    """The result of a `run` task. Read the output of the command with `logs`."""
+
+    container: str = Field(description="Name of the container. Pass it to `logs` for the output.")
+    id: str = Field(description="Short id, twelve characters.")
+    exit_code: int = Field(description="Exit code of the command.")
+    timed_out: bool = Field(
+        False, description="True where the server stopped the container at its time limit."
+    )
 
 
 class Stats(BaseModel):

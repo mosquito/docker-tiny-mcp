@@ -41,6 +41,7 @@ async def test_the_server_says_what_it_offers(url):
         "read",
         "write",
         "exec",
+        "run",
         "remove",
         "remove_image",
         "tag",

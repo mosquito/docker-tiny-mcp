@@ -13,11 +13,13 @@ from . import prompts, resources, tools
 from .consent import Policy
 from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .resources import templates
+from .runs import Runs
 from .shares import Shares, Sharing
 from .tools.create import fixed_network_create, unprivileged_create
 from .tools.prune import prune_fixed_network
 from .tools.pull import pull_task
 from .tools.read import read, read_unprivileged
+from .tools.run import fixed_network_run, run, unprivileged_run
 
 INSTRUCTIONS = (
     "Inspect and control Docker. For an existing container, use `containers` to find it. "
@@ -76,6 +78,7 @@ def build(
     code_mode: bool = False,
     code_mode_timeout: float = 300.0,
     code_mode_max_calls: int = 10_000,
+    runs: Runs | None = None,
 ) -> Registry:
     """Register handlers and provide the Docker client and deployment settings.
 
@@ -83,6 +86,7 @@ def build(
     Set `code_mode` to add the `code_mode` tool. It needs Monty and Python 3.11.
     `code_mode_timeout` is the time in seconds that one program can run.
     `code_mode_max_calls` is the number of calls that one program can make.
+    Give `runs` to share the watcher of the `run` tasks with the caller.
     """
     registry.instructions = INSTRUCTIONS
     registry.provide_instance(client)
@@ -92,6 +96,7 @@ def build(
     registry.provide_instance(sharing.shares if sharing else Shares())
     if TASKS_EXTENSION not in registry.extensions:
         registry.extension(Tasks())
+    registry.provide_instance(runs or Runs(registry, client))
     if SKILLS_EXTENSION not in registry.extensions:
         registry.extension(Skills.from_directory(Path(__file__).with_name("skills")))
         registry.instructions += (
@@ -166,6 +171,12 @@ def build(
             icons=[Icons.PLUS],
         )
         registry.tool(
+            unprivileged_run(network),
+            name="run",
+            annotations=Hint.OPEN_WORLD,
+            icons=[Icons.PAPER_PLANE],
+        )
+        registry.tool(
             policy.confirmation_for("start").wrap(tools.start_unprivileged),
             name="start",
             annotations=Hint.IDEMPOTENT,
@@ -193,8 +204,15 @@ def build(
                 annotations=Hint.OPEN_WORLD,
                 icons=[Icons.PLUS],
             )
+            registry.tool(
+                fixed_network_run(network),
+                name="run",
+                annotations=Hint.OPEN_WORLD,
+                icons=[Icons.PAPER_PLANE],
+            )
         else:
             registry.tool(tools.create, annotations=Hint.OPEN_WORLD, icons=[Icons.PLUS])
+            registry.tool(run, annotations=Hint.OPEN_WORLD, icons=[Icons.PAPER_PLANE])
         registry.tool(
             policy.confirmation_for("start").wrap(tools.start),
             annotations=Hint.IDEMPOTENT,

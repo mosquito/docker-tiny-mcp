@@ -226,6 +226,7 @@ start a new one.
 | `start`, `stop`, `restart` | The obvious things, reporting the state that followed |
 | `wait` | Hold until it is running, stopped, or healthy |
 | `exec` | Run a command inside it -- **asks unless the command only reads** |
+| `run` | Run one command in a new container and return a task ID. No time limit unless `seconds` is set |
 | `read` | Read a complete file from a running or stopped container |
 | `share` | Give the user a short HTTP link to a file in a named volume. HTTP transport only |
 | `write` | Put a file into it, running or not |
@@ -237,6 +238,13 @@ Use `tasks/get` to check a download or get its result. Use `tasks/cancel` to
 cancel it. Clients without native Tasks can use `mcp_task_get` and
 `mcp_task_cancel`. When `create` downloads an image, it waits for the download
 before it creates the container.
+
+Use `run` for a command that is longer than `exec` permits. It takes the
+arguments of `create` and a required `command`. Docker runs the command in a
+new container, and the server completes the task when the container exits. The
+task status names the container. The task result gives the exit code and no
+output: read the output with `logs`, also while the task is working. The
+container stays after the task. `seconds` stops the container after that time.
 
 Call `read` with `container` and an absolute `path`. It returns UTF-8 text,
 an image block, or an embedded resource with the binary file. The server
@@ -452,7 +460,7 @@ again" is honoured, and what is left asks once.
 ```bash
 uv run docker-tiny-mcp                      # asks only before what cannot be undone
 uv run docker-tiny-mcp --confirm never      # disables default confirmations
-uv run docker-tiny-mcp --confirm changes    # also asks before create, write and non-overwriting commit
+uv run docker-tiny-mcp --confirm changes    # also asks before create, run, write and non-overwriting commit
 ```
 
 Under the default, `create` and `write` do not interrupt: creating is undone

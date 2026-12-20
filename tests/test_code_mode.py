@@ -13,6 +13,7 @@ from aiohttp_tiny_mcp.testing import connect
 
 from docker_tiny_mcp.__main__ import Parser, assemble, console_for
 from docker_tiny_mcp.consent import Policy
+from docker_tiny_mcp.runs import Runs
 from docker_tiny_mcp.server import CODE_MODE_INSTRUCTIONS, build
 
 pytest.importorskip("pydantic_monty", reason="Code Mode needs Python 3.11 or later")
@@ -138,6 +139,31 @@ async def test_the_console_offers_code_mode_only_when_the_server_has_it(docker_u
             await registry.aclose()
             await docker.close()
             await storage.close()
+
+
+async def test_a_program_runs_a_task_and_reads_its_result_and_output(storage, client, fake):
+    registry = registry_with(storage, client, Policy())
+    start = 'import tools\nawait tools.run(image="redis:7", name="job", command=["make"])'
+    finish = """
+import tools
+
+result = await tools.mcp_task_get(task_id=TASK, wait=5)
+output = await tools.logs(container=result["container"])
+{"exit_code": result["exit_code"], "lines": output["lines"]}
+"""
+    async with connect(registry) as caller:
+        started = await caller.call_tool("code_mode", {"code": start})
+        assert not started.is_error, started.content[0].text
+        task_id = started.structured_content["taskId"]
+        fake.logs[fake.find("job")] = [("2026-09-01T10:00:01Z", "stdout", "done")]
+        fake.finish("job", 2)
+        await registry.providers[Runs].value.sweep()
+        code = finish.replace("TASK", repr(task_id))
+        result = await caller.call_tool("code_mode", {"code": code})
+    await registry.aclose()
+
+    assert not result.is_error, result.content[0].text
+    assert result.structured_content == {"exit_code": 2, "lines": ["2026-09-01T10:00:01Z out done"]}
 
 
 async def test_the_default_registry_has_no_code_mode(registry):
