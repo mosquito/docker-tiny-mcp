@@ -357,6 +357,20 @@ async def background(
     return tasks
 
 
+def console_for(parser: Parser, registry: Registry) -> Console:
+    """Build the web console for the MCP endpoint of this server."""
+    return Console(
+        parser.path,
+        title="Docker",
+        description=(
+            "Inspect and control the Docker daemon this server is pointed "
+            "at. Anything that removes, writes or creates asks first."
+        ),
+        # The console offers the `tools` option only when the server has Code Mode.
+        code_mode=registry.code_mode is not None,
+    )
+
+
 async def serve(parser: Parser) -> None:
     registry, storage, client, sharing = assemble(parser)
     endpoint = Endpoint(
@@ -370,14 +384,7 @@ async def serve(parser: Parser) -> None:
     if sharing:
         sharing.setup(app)
     if parser.console:
-        Console(
-            parser.path,
-            title="Docker",
-            description=(
-                "Inspect and control the Docker daemon this server is pointed "
-                "at. Anything that removes, writes or creates asks first."
-            ),
-        ).setup(app, parser.console)
+        console_for(parser, registry).setup(app, parser.console)
 
     async def start(_: web.Application):
         tasks = await background(registry, storage, client, sharing)

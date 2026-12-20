@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from aiohttp import web
 from aiohttp_tiny_mcp import Client, Endpoint, Registry, elicit_accept, elicit_decline
@@ -9,7 +11,7 @@ from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore
 from aiohttp_tiny_mcp.testing import connect
 
-from docker_tiny_mcp.__main__ import Parser, assemble
+from docker_tiny_mcp.__main__ import Parser, assemble, console_for
 from docker_tiny_mcp.consent import Policy
 from docker_tiny_mcp.server import CODE_MODE_INSTRUCTIONS, build
 
@@ -119,6 +121,23 @@ async def test_a_tool_that_does_not_ask_runs_inside_a_program(storage, client, f
         result = await caller.call_tool("code_mode", {"code": REMOVE})
     assert result.structured_content == "removed cache"
     assert len(fake.removed) == 1
+
+
+async def test_the_console_offers_code_mode_only_when_the_server_has_it(docker_url, tmp_path):
+    arguments = ["--docker-url", docker_url, "--state", str(tmp_path / "state.sqlite3")]
+    for extra, offered in (([], True), (["--no-code-mode"], False)):
+        parser = Parser().parse_args(arguments + extra)
+        registry, storage, docker, _ = assemble(parser)
+        try:
+            options = json.loads(
+                console_for(parser, registry).substitutions("/console")["ENDPOINT_OPTIONS"]
+            )
+            assert ("tools" in options["properties"]) is offered
+            assert ("code" in options["properties"]["resources"]["enum"]) is offered
+        finally:
+            await registry.aclose()
+            await docker.close()
+            await storage.close()
 
 
 async def test_the_default_registry_has_no_code_mode(registry):
