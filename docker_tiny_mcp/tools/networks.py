@@ -10,10 +10,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from aiodocker import Docker
+from aiohttp_tiny_mcp import Page
 
-from docker_tiny_mcp import daemon
+from docker_tiny_mcp import daemon, paging
 from docker_tiny_mcp.errors import clear
-from docker_tiny_mcp.models import NameFilter, Network, Networks, short
+from docker_tiny_mcp.models import NameFilter, Network, short
 
 
 def attachments(containers: Sequence[dict[str, Any]]) -> dict[str, list[str]]:
@@ -43,8 +44,8 @@ def network_of(raw: dict[str, Any], attached: Mapping[str, list[str]] | None = N
     )
 
 
-async def networks(args: NameFilter, client: Docker) -> Networks:
-    """List networks, with their subnets and what is attached.
+async def networks(args: NameFilter, client: Docker) -> Page[Network]:
+    """List networks by name, with their subnets and what is attached.
 
     Use this when two containers cannot reach each other: the usual cause is
     that they are not on one network.
@@ -56,4 +57,5 @@ async def networks(args: NameFilter, client: Docker) -> Networks:
     if args.name:
         wanted = args.name.lower()
         listed = [item for item in listed if wanted in item.name.lower()]
-    return Networks(networks=listed, total=len(listed))
+    rows, token = paging.after(listed, lambda item: [item.name, item.id], args.cursor, args.limit)
+    return Page(items=rows, next_cursor=token)

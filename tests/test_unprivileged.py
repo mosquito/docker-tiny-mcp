@@ -181,7 +181,7 @@ async def test_named_volume_description_round_trips(url, fake):
         "Labels": {"description": args["description"]},
     }
     descriptions = {
-        item["name"]: item["description"] for item in listed.structured_content["volumes"]
+        item["name"]: item["description"] for item in listed.structured_content["items"]
     }
     assert descriptions[args["name"]] == args["description"]
     assert descriptions["external"] == "Backup"
@@ -226,7 +226,7 @@ async def test_commit_saves_a_prepared_container_as_a_local_image(url, fake):
         assert committed.structured_content["id"].startswith("sha256:")
 
         listed = await client.call_tool("images", {})
-        images = {tag: item for item in listed.structured_content["images"] for tag in item["tags"]}
+        images = {tag: item for item in listed.structured_content["items"] for tag in item["tags"]}
         assert images[image]["description"] == args["description"]
         assert images["redis:7"]["description"] == ""
         assert "hunter2" not in str(listed.structured_content)

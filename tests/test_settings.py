@@ -122,7 +122,7 @@ async def test_configured_tool_confirmations(docker_url, fake, tmp_path, revisio
     try:
         # The Code Mode extension registers `code_mode`, which has no confirmation flag.
         assert set(registry.tools) - {"code_mode"} == set(Confirm.__annotations__) - {"mode"}
-        assert registry.tools["containers"].output_schema["title"] == "Containers"
+        assert registry.tools["containers"].paged
         async with TestServer(Endpoint(registry).app("/mcp")) as server:
             async with Client(str(server.make_url("/mcp")), adapter, on_ask=answer) as client:
                 await client.initialize()
@@ -132,7 +132,7 @@ async def test_configured_tool_confirmations(docker_url, fake, tmp_path, revisio
                 read = await client.call_tool("read", sample)
                 assert read.content[0].text == "maxmemory 256mb\n"
                 listed = await client.call_tool("containers", {"all": True})
-                assert json.loads(listed.content[0].text)["total"] == 2
+                assert len(json.loads(listed.content[0].text)["items"]) == 2
                 await client.call_tool("exec", {"container": "cache", "command": ["ls"]})
                 assert not fake.executed
                 pull = await client.call_tool("pull", {"image": "redis:7"})

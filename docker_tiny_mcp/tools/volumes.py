@@ -11,10 +11,11 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from aiodocker import Docker
+from aiohttp_tiny_mcp import Page
 
-from docker_tiny_mcp import daemon
+from docker_tiny_mcp import daemon, paging
 from docker_tiny_mcp.errors import clear
-from docker_tiny_mcp.models import NameFilter, Volume, Volumes
+from docker_tiny_mcp.models import NameFilter, Volume
 
 
 def mounters(containers: Sequence[dict[str, Any]]) -> dict[str, list[str]]:
@@ -40,8 +41,8 @@ def volume_of(raw: dict[str, Any], users: Mapping[str, list[str]] | None = None)
     )
 
 
-async def volumes(args: NameFilter, client: Docker) -> Volumes:
-    """List volumes with their descriptions and the containers that mount them.
+async def volumes(args: NameFilter, client: Docker) -> Page[Volume]:
+    """List volumes by name, with their descriptions and the containers that mount them.
 
     `used_by` is empty where a volume holds data nothing is reading -- which
     is either space to reclaim or a service that lost its data, so read the
@@ -54,4 +55,5 @@ async def volumes(args: NameFilter, client: Docker) -> Volumes:
     if args.name:
         wanted = args.name.lower()
         listed = [item for item in listed if wanted in item.name.lower()]
-    return Volumes(volumes=listed, total=len(listed))
+    rows, token = paging.after(listed, lambda item: [item.name], args.cursor, args.limit)
+    return Page(items=rows, next_cursor=token)

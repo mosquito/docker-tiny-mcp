@@ -12,9 +12,10 @@ from fnmatch import fnmatchcase
 from typing import Any
 
 from aiodocker import Docker
+from aiohttp_tiny_mcp import Page
 
-from docker_tiny_mcp import daemon
-from docker_tiny_mcp.models import Image, ImageFilter, Images, short
+from docker_tiny_mcp import daemon, paging
+from docker_tiny_mcp.models import Image, ImageFilter, short
 
 
 def holders(containers: Sequence[dict[str, Any]]) -> dict[str, list[str]]:
@@ -52,26 +53,37 @@ def image_of(raw: dict[str, Any], users: Mapping[str, list[str]] | None = None) 
     )
 
 
-async def images(args: ImageFilter, client: Docker) -> Images:
-    """List local images with their sizes, descriptions, and containers that use them.
+def newest_first(row: tuple[dict[str, Any], Image]) -> list[Any]:
+    """Order images by build time, newest first. The id makes the key unique."""
+    raw = row[0]
+    return [-int(raw.get("Created") or 0), str(raw.get("Id", ""))]
+
+
+async def matching(
+    client: Docker, *, reference: str | None = None, unused: bool = False
+) -> list[tuple[dict[str, Any], Image]]:
+    """Read the images that a filter selects. Each row has the daemon data and the image."""
+    found = await daemon.images(client)
+    users = holders(await daemon.containers(client, all=True))
+    listed = [(raw, image_of(raw, users)) for raw in found]
+    if reference:
+        pattern = reference.lower()
+        if "*" not in pattern:
+            pattern = f"*{pattern}*"
+        listed = [
+            row for row in listed if any(fnmatchcase(tag.lower(), pattern) for tag in row[1].tags)
+        ]
+    if unused:
+        listed = [row for row in listed if not row[1].used_by]
+    return listed
+
+
+async def images(args: ImageFilter, client: Docker) -> Page[Image]:
+    """List local images, newest first, with their sizes, descriptions and users.
 
     `used_by` is empty exactly where an image can be removed, so ask with
     `unused` when looking for space. Check here before pulling, too.
     """
-    found = await daemon.images(client)
-    users = holders(await daemon.containers(client, all=True))
-    listed = [image_of(raw, users) for raw in found]
-    if args.reference:
-        pattern = args.reference.lower()
-        if "*" not in pattern:
-            pattern = f"*{pattern}*"
-        listed = [
-            item for item in listed if any(fnmatchcase(tag.lower(), pattern) for tag in item.tags)
-        ]
-    if args.unused:
-        listed = [item for item in listed if not item.used_by]
-    return Images(
-        images=listed,
-        total=len(listed),
-        reclaimable_mb=round(sum(item.size_mb for item in listed if not item.used_by), 1),
-    )
+    found = await matching(client, reference=args.reference, unused=args.unused)
+    rows, token = paging.after(found, newest_first, args.cursor, args.limit)
+    return Page(items=[image for _, image in rows], next_cursor=token)

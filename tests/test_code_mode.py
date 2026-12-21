@@ -26,12 +26,14 @@ import asyncio
 import resources
 import tools
 
+volumes = await tools.volumes()
+containers = await tools.containers(all=True)
 volumes, containers, info = await asyncio.gather(
-    tools.volumes(), tools.containers(all=True), resources.read("docker://info")
+    volumes.fetch_all(), containers.fetch_all(), resources.read("docker://info")
 )
 {
-    "unused": [row["name"] for row in volumes["volumes"] if not row["used_by"]],
-    "containers": containers["total"],
+    "unused": [row["name"] for page in volumes for row in page if not row["used_by"]],
+    "containers": sum(len(page) for page in containers),
     "info": info["contents"][0]["uri"],
 }
 """
@@ -161,7 +163,7 @@ from tasks import Job
 
 result = await Job(id=TASK).wait()
 output = await tools.logs(container=result["container"])
-{"exit_code": result["exit_code"], "lines": output["lines"]}
+{"exit_code": result["exit_code"], "lines": await output.next()}
 """
     async with connect(registry) as caller:
         started = await caller.call_tool("code_mode", {"code": START})
@@ -301,14 +303,14 @@ async def test_a_program_that_runs_past_the_timeout_fails(storage, client, fake)
 
 async def test_the_call_limit_follows_the_settings(docker_url, tmp_path):
     arguments = ["--docker-url", docker_url, "--state", str(tmp_path / "state.sqlite3")]
-    # Three calls: one to `sandbox.budget` and two to `tools.volumes`.
+    # Three calls: one to `sandbox.budget` and one for each page of `tools.volumes`.
     program = """
 import sandbox
 import tools
 
 limit = sandbox.budget()["max_calls"]
-await tools.volumes()
-await tools.volumes()
+await (await tools.volumes()).next()
+await (await tools.volumes()).next()
 limit
 """
     for extra, limit, passes in (([], 10_000, True), (["--code-mode-max-calls", "2"], 2, False)):
