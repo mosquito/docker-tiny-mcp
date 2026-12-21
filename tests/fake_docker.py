@@ -197,6 +197,8 @@ class FakeDocker:
         self.exec_stderr = b""
         self.exec_exit = 0
         self.exec_delay = 0.0
+        #: Exit codes of containers that `finish` or `stop` ended, by id.
+        self.exit_codes: dict[str, int] = {}
         #: Events for an open stream after the history. `None` ends the stream.
         self.live: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
         self.events = [
@@ -213,6 +215,16 @@ class FakeDocker:
                 "Actor": {"ID": CACHE, "Attributes": {"name": "cache"}},
             },
         ]
+
+    def finish(self, reference: str, code: int = 0) -> None:
+        """End the command of a container with this exit code, and report the event."""
+        identity = self.find(reference)
+        assert identity is not None
+        self.containers[identity]["State"] = "exited"
+        self.exit_codes[identity] = code
+        self.live.put_nowait(
+            {"Type": "container", "Action": "die", "Actor": {"ID": identity, "Attributes": {}}}
+        )
 
     def find(self, reference: str) -> str | None:
         """Resolve exact names and id prefixes only; partial-name matching belongs to the server."""
@@ -279,6 +291,9 @@ class FakeDocker:
     async def list_containers(self, request: web.Request) -> web.Response:
         everything = request.query.get("all") in ("1", "true", "True")
         found = [raw for raw in self.containers.values() if everything or raw["State"] == "running"]
+        # Only the label filter by key is supported, as `{"label": ["key"]}`.
+        for key in json.loads(request.query.get("filters") or "{}").get("label", []):
+            found = [raw for raw in found if key in (raw.get("Labels") or {})]
         return web.json_response(found)
 
     def resolve(self, request: web.Request) -> str:
@@ -292,9 +307,10 @@ class FakeDocker:
 
     async def inspect(self, request: web.Request) -> web.Response:
         identity = self.resolve(request)
-        return web.json_response(
-            inspected(self.containers[identity], **self.inspect_overrides.get(identity, {}))
-        )
+        shown = inspected(self.containers[identity], **self.inspect_overrides.get(identity, {}))
+        if identity in self.exit_codes:
+            shown["State"] = {**shown["State"], "ExitCode": self.exit_codes[identity]}
+        return web.json_response(shown)
 
     async def container_logs(self, request: web.Request) -> web.StreamResponse:
         """Filter one log stream by stdout/stderr, since, and tail, as Docker does."""
@@ -423,7 +439,11 @@ class FakeDocker:
         identity = f"{len(self.created):04d}" + "abcdefabcdef"[: 22 - 4]
         self.created.append({"name": name, "config": config})
         self.containers[identity] = container(
-            identity, name, image=str(config.get("Image", "")), state="created"
+            identity,
+            name,
+            image=str(config.get("Image", "")),
+            state="created",
+            Labels=dict(config.get("Labels") or {}),
         )
         image = self.find_image(config.get("Image", ""))
         self.files[identity] = dict(self.image_files.get(image["Id"], {})) if image else {}
@@ -461,6 +481,9 @@ class FakeDocker:
     async def stop(self, request: web.Request) -> web.Response:
         identity = self.resolve(request)
         self.stopped.append(identity)
+        if self.containers[identity]["State"] == "running":
+            # The daemon reports 137 for a command that it killed.
+            self.exit_codes.setdefault(identity, 137)
         self.containers[identity]["State"] = "exited"
         return web.Response(status=204)
 

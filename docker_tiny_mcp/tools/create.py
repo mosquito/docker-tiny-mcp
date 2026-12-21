@@ -144,11 +144,18 @@ async def create_container(
     limits: CreateLimits,
     *,
     unprivileged: bool = False,
+    action: str = "create",
+    labels: Callable[[], Awaitable[Mapping[str, str]]] | None = None,
 ) -> Created:
-    """Create a container after checking deployment restrictions."""
+    """Create a container after checking deployment restrictions.
+
+    `action` names the tool for the confirmation policy. `labels` gives the labels
+    of the container. It is called after the confirmation and the image download,
+    immediately before the container is created.
+    """
     if args.shm_size is not None and args.shm_size > limits.max_shm_size:
         raise Conflict(f"shm_size exceeds the server limit of {limits.max_shm_size} MiB")
-    if reason := await refusal(ex, policy, "create", creation(args)):
+    if reason := await refusal(ex, policy, action, creation(args)):
         raise Conflict(f"not created: {reason}")
 
     config = configuration(
@@ -171,6 +178,8 @@ async def create_container(
     if args.pull == "always" or (args.pull == "missing" and args.image not in held):
         await pull(PullRequest(image=args.image), client, ex)
 
+    if labels:
+        config["Labels"] = dict(await labels())
     async with clear("creating the container", subject=args.name or ""):
         made = await client.containers.create(config, name=args.name)
     if unprivileged:

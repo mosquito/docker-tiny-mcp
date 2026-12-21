@@ -27,6 +27,7 @@ from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore, Sqlit
 from .consent import LEVELS, Confirmation, Policy
 from .events import announce_tools, watch
 from .models import DEFAULT_CREATE_LIMITS, CreateLimits
+from .runs import Runs
 from .server import build
 from .shares import Shares, Sharing, VolumeReader
 
@@ -92,6 +93,7 @@ class Confirm(argclass.Group):
     remove_image: Confirmation | None = CONFIRM_TOOL
     remove_volume: Confirmation | None = CONFIRM_TOOL
     restart: Confirmation | None = CONFIRM_TOOL
+    run: Confirmation | None = CONFIRM_TOOL
     share: Confirmation | None = CONFIRM_TOOL
     start: Confirmation | None = CONFIRM_TOOL
     stats: Confirmation | None = CONFIRM_TOOL
@@ -347,9 +349,12 @@ async def background(
     workers on one machine, and a few of them deleting the same rows costs
     little.
     """
+    # `run` gets the same object from the registry, so it can start a sweep.
+    runs = registry.providers[Runs].value
     tasks = [
         asyncio.ensure_future(storage.sweeping()),
-        asyncio.ensure_future(watch(registry, client, sharing.shares if sharing else None)),
+        asyncio.ensure_future(watch(registry, client, sharing.shares if sharing else None, runs)),
+        asyncio.ensure_future(runs.following()),
     ]
     if sharing:
         await sharing.start()

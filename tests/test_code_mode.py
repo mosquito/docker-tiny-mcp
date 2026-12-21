@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import re
+from pathlib import Path
 
 import pytest
 from aiohttp import web
@@ -11,8 +13,10 @@ from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from aiohttp_tiny_mcp.storage.sqlite import SqliteHub, SqliteSessionStore
 from aiohttp_tiny_mcp.testing import connect
 
+import docker_tiny_mcp
 from docker_tiny_mcp.__main__ import Parser, assemble, console_for
 from docker_tiny_mcp.consent import Policy
+from docker_tiny_mcp.runs import Runs
 from docker_tiny_mcp.server import CODE_MODE_INSTRUCTIONS, build
 
 pytest.importorskip("pydantic_monty", reason="Code Mode needs Python 3.11 or later")
@@ -138,6 +142,86 @@ async def test_the_console_offers_code_mode_only_when_the_server_has_it(docker_u
             await registry.aclose()
             await docker.close()
             await storage.close()
+
+
+START = """
+import tools
+
+job = await tools.run(image="redis:7", name="job", command=["make"])
+state = await tools.mcp_task_get(task_id=job.id, state=True)
+{"id": job.id, "status": state["status"], "message": state["statusMessage"]}
+"""
+
+
+async def test_a_program_gets_a_job_and_a_later_program_waits_for_it(storage, client, fake):
+    registry = registry_with(storage, client, Policy())
+    finish = """
+import tools
+from tasks import Job
+
+result = await Job(id=TASK).wait()
+output = await tools.logs(container=result["container"])
+{"exit_code": result["exit_code"], "lines": output["lines"]}
+"""
+    async with connect(registry) as caller:
+        started = await caller.call_tool("code_mode", {"code": START})
+        assert not started.is_error, started.content[0].text
+        identity = fake.find("job")
+        # The task state gives the container name before the command ends.
+        assert started.structured_content["status"] == "working"
+        assert started.structured_content["message"] == Runs.message("job", identity[:12])
+        fake.logs[identity] = [("2026-09-01T10:00:01Z", "stdout", "done")]
+        fake.finish("job", 2)
+        await registry.providers[Runs].value.sweep()
+        code = finish.replace("TASK", repr(started.structured_content["id"]))
+        result = await caller.call_tool("code_mode", {"code": code})
+    await registry.aclose()
+
+    assert not result.is_error, result.content[0].text
+    assert result.structured_content == {"exit_code": 2, "lines": ["2026-09-01T10:00:01Z out done"]}
+
+
+async def test_a_program_cancels_a_job_and_the_container_stops(storage, client, fake):
+    registry = registry_with(storage, client, Policy())
+    cancel = "from tasks import Job\nawait Job(id=TASK).cancel()"
+    async with connect(registry) as caller:
+        started = await caller.call_tool("code_mode", {"code": START})
+        assert not started.is_error, started.content[0].text
+        code = cancel.replace("TASK", repr(started.structured_content["id"]))
+        cancelled = await caller.call_tool("code_mode", {"code": code})
+        await registry.providers[Runs].value.sweep()
+    await registry.aclose()
+
+    assert not cancelled.is_error, cancelled.content[0].text
+    assert fake.stopped == [fake.find("job")]
+
+
+async def test_the_programs_of_the_sandbox_skill_run(storage, client, fake):
+    skill = Path(docker_tiny_mcp.__file__).parent / "skills" / "sandbox" / "SKILL.md"
+    section = skill.read_text().split("## Run a long command")[1].split("\n## ")[0]
+    start, later = re.findall(r"```python\n(.*?)\n```", section, flags=re.DOTALL)
+    registry = registry_with(storage, client, Policy())
+    async with connect(registry) as caller:
+        started = await caller.call_tool(
+            "code_mode", {"code": start.replace("BUILD_IMAGE", "redis:7")}
+        )
+        assert not started.is_error, started.content[0].text
+        identity = fake.find("build-RUN_ID")
+        fake.logs[identity] = [
+            ("2026-09-01T10:00:01Z", "stdout", "compiling"),
+            ("2026-09-01T10:00:02Z", "stderr", "error: one test failed"),
+        ]
+        fake.finish("build-RUN_ID", 1)
+        await registry.providers[Runs].value.sweep()
+        task_id = json.loads(started.content[0].text)
+        result = await caller.call_tool("code_mode", {"code": later.replace("TASK_ID", task_id)})
+    await registry.aclose()
+
+    assert not result.is_error, result.content[0].text
+    assert result.structured_content == {
+        "exit_code": 1,
+        "errors": ["2026-09-01T10:00:02Z err error: one test failed"],
+    }
 
 
 async def test_the_default_registry_has_no_code_mode(registry):

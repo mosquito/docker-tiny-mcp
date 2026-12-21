@@ -41,6 +41,7 @@ async def test_the_server_says_what_it_offers(url):
         "read",
         "write",
         "exec",
+        "run",
         "remove",
         "remove_image",
         "tag",
@@ -50,6 +51,7 @@ async def test_the_server_says_what_it_offers(url):
         "pull",
         "mcp_task_get",
         "mcp_task_cancel",
+        "mcp_task_update",
     }
     assert prompts == {"diagnose", "reclaim"}
     assert resources == {
