@@ -13,12 +13,12 @@ from configparser import ConfigParser
 from importlib.metadata import version
 from importlib.util import find_spec
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 import argclass
 from aiodocker import Docker
 from aiohttp import web
-from aiohttp_tiny_mcp import CacheHint, Endpoint, Icons, Registry, run_stdio
+from aiohttp_tiny_mcp import AdapterSet, CacheHint, Endpoint, Icons, Registry, run_stdio
 from aiohttp_tiny_mcp.auth import Authorization, Header, Query
 from aiohttp_tiny_mcp.auth.jwt import HMACJWTVerifier
 from aiohttp_tiny_mcp.console import Console
@@ -132,6 +132,14 @@ class ConfigDefaults(argclass.INIDefaultsParser):
         return self._values
 
 
+#: The values of the stdio options. They are the values of the URL parameters
+#: `tools`, `resources`, `prompts` and `extensions` of the HTTP endpoint.
+TOOL_FORMS = ("native", "code")
+RESOURCE_FORMS = ("native", "tool", "code")
+PROMPT_FORMS = ("native", "resource", "tool", "code")
+EXTENSION_FORMS = ("native", "core")
+
+
 class Parser(argclass.Parser):
     """docker-tiny-mcp -- an MCP server for Docker."""
 
@@ -209,15 +217,42 @@ class Parser(argclass.Parser):
         default=False,
         help="Talk over standard input and output instead of listening on a port.",
     )
-    stdio_resources: Literal["native", "tool"] = argclass.Argument(
-        default="native",
-        choices=("native", "tool"),
-        help="Select native resources or resource tools for stdio clients.",
+    stdio_mcp: str | None = argclass.Argument(
+        default=None,
+        choices=AdapterSet.default().versions,
+        help=(
+            "Use this protocol revision for stdio clients, as `?mcp=` does for HTTP. "
+            "Without a value, the server and the client agree on a revision."
+        ),
     )
-    stdio_prompts: Literal["native", "resource", "tool"] = argclass.Argument(
-        default="native",
-        choices=("native", "resource", "tool"),
-        help="Select the prompt interface for stdio clients.",
+    stdio_tools: list[str] = argclass.Argument(
+        choices=TOOL_FORMS,
+        default=[],
+        help=(
+            "Show stdio clients the Docker tools (native), code_mode (code) or both. "
+            "Without a value, the clients see both."
+        ),
+    )
+    stdio_resources: list[str] = argclass.Argument(
+        choices=RESOURCE_FORMS,
+        default=["native"],
+        help=(
+            "Give stdio clients native resources, resource tools (tool), resources "
+            "inside code_mode (code), or more than one of them."
+        ),
+    )
+    stdio_prompts: list[str] = argclass.Argument(
+        choices=PROMPT_FORMS,
+        default=["native"],
+        help="Select one or more prompt interfaces for stdio clients.",
+    )
+    stdio_extensions: list[str] = argclass.Argument(
+        choices=EXTENSION_FORMS,
+        default=[],
+        help=(
+            "Select the form of the extensions for stdio clients on a revision with "
+            "native extensions: their methods only (native), or also their tools (core)."
+        ),
     )
     jwt = JWT(
         title="JWT authentication",
@@ -279,6 +314,32 @@ def authentication(parser: Parser) -> Authorization | None:
     return Authorization(verifier, resource=parser.jwt.audience, sources=sources)
 
 
+def check_stdio_forms(parser: Parser, code_mode: bool) -> None:
+    """Refuse stdio options that the server cannot serve, and name the option.
+
+    `run_stdio` refuses the same values with a traceback. The environment and
+    the config file can hold a value that is not one of the choices.
+    """
+    for flag, forms, allowed in (
+        ("--stdio-tools", parser.stdio_tools, TOOL_FORMS),
+        ("--stdio-resources", parser.stdio_resources, RESOURCE_FORMS),
+        ("--stdio-prompts", parser.stdio_prompts, PROMPT_FORMS),
+        ("--stdio-extensions", parser.stdio_extensions, EXTENSION_FORMS),
+    ):
+        if unknown := sorted(set(forms) - set(allowed)):
+            raise SystemExit(f"{flag} must be {', '.join(allowed)}, not {', '.join(unknown)}")
+    tools = parser.stdio_tools
+    if "code" in tools and not code_mode:
+        raise SystemExit("--stdio-tools code needs Code Mode")
+    shown = code_mode and (not tools or "code" in tools)
+    for flag, forms in (
+        ("--stdio-resources", parser.stdio_resources),
+        ("--stdio-prompts", parser.stdio_prompts),
+    ):
+        if "code" in forms and not shown:
+            raise SystemExit(f"{flag} code needs Code Mode and code in --stdio-tools")
+
+
 def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing | None]:
     """Build the server from settings, independently of command-line parsing.
 
@@ -289,6 +350,9 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
         raise SystemExit("--code-mode-timeout must be greater than 0")
     if parser.code_mode_max_calls <= 0:
         raise SystemExit("--code-mode-max-calls must be greater than 0")
+    code_mode = not parser.no_code_mode and find_spec("pydantic_monty") is not None
+    if parser.stdio:
+        check_stdio_forms(parser, code_mode)
     create_limits = CreateLimits(max_shm_size=parser.max_shm_size)
     storage = SqliteStorage(parser.state)
     client = Docker(url=parser.docker_url) if parser.docker_url else Docker()
@@ -330,7 +394,7 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
             network=parser.network,
             create_limits=create_limits,
             sharing=sharing,
-            code_mode=not parser.no_code_mode and find_spec("pydantic_monty") is not None,
+            code_mode=code_mode,
             code_mode_timeout=parser.code_mode_timeout,
             code_mode_max_calls=parser.code_mode_max_calls,
         ),
@@ -415,9 +479,16 @@ async def stdio(parser: Parser) -> None:
     if registry.auth is not None:
         # One process, one caller, no HTTP request to carry a token.
         log.warning("the pre-shared key authenticates HTTP requests only; stdio ignores it")
+    # `check_stdio_forms` accepted these values. An empty set selects the default.
+    forms: dict[str, Any] = {
+        "tools": frozenset(parser.stdio_tools) or None,
+        "resources": frozenset(parser.stdio_resources) or None,
+        "prompts": frozenset(parser.stdio_prompts) or None,
+        "extensions": frozenset(parser.stdio_extensions) or None,
+    }
     tasks = await background(registry, storage, client)
     try:
-        await run_stdio(registry, resources=parser.stdio_resources, prompts=parser.stdio_prompts)
+        await run_stdio(registry, mcp=parser.stdio_mcp, **forms)
     finally:
         for task in tasks:
             task.cancel()

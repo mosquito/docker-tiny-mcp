@@ -56,9 +56,30 @@ catalogue. A prompt URI uses one query parameter per argument, as in
 `prompt://diagnose?container=worker`. Set `prompts=tool` to use
 `mcp_prompts_list` and `mcp_prompts_get`.
 
-For stdio, use `--stdio-resources tool` for resource tools and
-`--stdio-prompts tool` for prompt tools. Use `--stdio-prompts resource` to
-add prompts to the resource catalogue.
+For stdio, the same values are command-line options. Each option takes one or
+more values, as a repeated URL parameter does:
+
+| Option | Values | URL parameter |
+| --- | --- | --- |
+| `--stdio-mcp` | A protocol revision, such as `2025-06-18` | `mcp` |
+| `--stdio-tools` | `native`, `code` | `tools` |
+| `--stdio-resources` | `native`, `tool`, `code` | `resources` |
+| `--stdio-prompts` | `native`, `resource`, `tool`, `code` | `prompts` |
+| `--stdio-extensions` | `native`, `core` | `extensions` |
+
+Use `--stdio-resources tool` for resource tools and `--stdio-prompts tool` for
+prompt tools. Use `--stdio-prompts resource` to add prompts to the resource
+catalogue. Use `--stdio-resources native tool` to give a client the two forms.
+To show a client only `code_mode`, with the resources and the prompts inside
+the program, use:
+
+```bash
+docker-tiny-mcp --stdio --stdio-tools code --stdio-resources code --stdio-prompts code
+```
+
+In an environment variable or the config file, write these values as a Python
+list, such as `DOCKER_TINY_MCP_STDIO_RESOURCES='["native", "tool"]'` or
+`stdio_resources = ["tool"]`.
 
 Read `skill://sandbox/SKILL.md` to share work files, `skill://debug/SKILL.md`
 to diagnose a container, or `skill://toolbox/SKILL.md` to build and reuse a CLI.
