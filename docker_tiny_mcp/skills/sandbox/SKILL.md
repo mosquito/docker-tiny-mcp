@@ -103,6 +103,34 @@ returned `cursor` as `since` to read only what is new:
 To stop the work, cancel the task: use the task support of your client or
 `mcp_task_cancel` with the task ID. The server then stops the container.
 
+In a `code_mode` program, `run` returns a `Job`. Its `id` is the task ID. A
+wait uses the time of the program, and a program that ends or reaches its time
+limit leaves the container running. So start the work in one program and
+return `job.id`. Give the container a `name`, so you can read its logs before
+the result:
+
+```python
+import tools
+
+job = await tools.run(image="BUILD_IMAGE", name="build-RUN_ID", command=["make", "test"])
+job.id
+```
+
+In a later program, make the `Job` again from the task ID and wait. If the
+program reaches its time limit, run it again:
+
+```python
+import tools
+from tasks import Job
+
+job = Job(id="TASK_ID")
+result = await job.wait()
+output = await tools.logs(container=result["container"], contains="error")
+{"exit_code": result["exit_code"], "errors": output["lines"]}
+```
+
+`await job.cancel()` cancels the task, and the server stops the container.
+
 The container stays after the task ends or is cancelled, so its output is
 still readable. Remove it by ID when you have what you need. Keep the named
 volume.
