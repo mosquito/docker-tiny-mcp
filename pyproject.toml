@@ -10,7 +10,7 @@ dependencies = [
     "aiodocker>=0.24",
     "aiohttp-tiny-mcp[sqlite,jwt,skills]>=0.14.0",
     "aiohttp-tiny-mcp[monty]>=0.14.0; python_version >= '3.11'",
-    "argclass>=1.0",
+    "argclass>=1.11.5",
 ]
 
 [project.urls]

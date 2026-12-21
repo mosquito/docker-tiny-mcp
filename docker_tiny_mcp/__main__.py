@@ -314,11 +314,6 @@ def authentication(parser: Parser) -> Authorization | None:
     return Authorization(verifier, resource=parser.jwt.audience, sources=sources)
 
 
-def chosen(forms: list[str] | str) -> frozenset[str]:
-    """Return the forms of one stdio option. The environment can hold one bare word."""
-    return frozenset([forms] if isinstance(forms, str) else forms)
-
-
 def check_stdio_forms(parser: Parser, code_mode: bool) -> None:
     """Refuse stdio options that the server cannot serve, and name the option.
 
@@ -331,9 +326,9 @@ def check_stdio_forms(parser: Parser, code_mode: bool) -> None:
         ("--stdio-prompts", parser.stdio_prompts, PROMPT_FORMS),
         ("--stdio-extensions", parser.stdio_extensions, EXTENSION_FORMS),
     ):
-        if unknown := sorted(chosen(forms) - set(allowed)):
+        if unknown := sorted(set(forms) - set(allowed)):
             raise SystemExit(f"{flag} must be {', '.join(allowed)}, not {', '.join(unknown)}")
-    tools = chosen(parser.stdio_tools)
+    tools = parser.stdio_tools
     if "code" in tools and not code_mode:
         raise SystemExit("--stdio-tools code needs Code Mode")
     shown = code_mode and (not tools or "code" in tools)
@@ -341,7 +336,7 @@ def check_stdio_forms(parser: Parser, code_mode: bool) -> None:
         ("--stdio-resources", parser.stdio_resources),
         ("--stdio-prompts", parser.stdio_prompts),
     ):
-        if "code" in chosen(forms) and not shown:
+        if "code" in forms and not shown:
             raise SystemExit(f"{flag} code needs Code Mode and code in --stdio-tools")
 
 
@@ -486,10 +481,10 @@ async def stdio(parser: Parser) -> None:
         log.warning("the pre-shared key authenticates HTTP requests only; stdio ignores it")
     # `check_stdio_forms` accepted these values. An empty set selects the default.
     forms: dict[str, Any] = {
-        "tools": chosen(parser.stdio_tools) or None,
-        "resources": chosen(parser.stdio_resources) or None,
-        "prompts": chosen(parser.stdio_prompts) or None,
-        "extensions": chosen(parser.stdio_extensions) or None,
+        "tools": frozenset(parser.stdio_tools) or None,
+        "resources": frozenset(parser.stdio_resources) or None,
+        "prompts": frozenset(parser.stdio_prompts) or None,
+        "extensions": frozenset(parser.stdio_extensions) or None,
     }
     tasks = await background(registry, storage, client)
     try:
