@@ -32,8 +32,8 @@ volumes, containers, info = await asyncio.gather(
     volumes.fetch_all(), containers.fetch_all(), resources.read("docker://info")
 )
 {
-    "unused": [row["name"] for page in volumes for row in page if not row["used_by"]],
-    "containers": sum(len(page) for page in containers),
+    "unused": [row["name"] for row in volumes if not row["used_by"]],
+    "containers": len(containers),
     "info": info["contents"][0]["uri"],
 }
 """

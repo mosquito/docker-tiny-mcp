@@ -288,13 +288,13 @@ volumes = await tools.volumes()
 containers = await tools.containers(all=True)
 volumes, containers = await asyncio.gather(volumes.fetch_all(), containers.fetch_all())
 {
-    "unused": [row["name"] for page in volumes for row in page if not row["used_by"]],
-    "containers": sum(len(page) for page in containers),
+    "unused": [row["name"] for row in volumes if not row["used_by"]],
+    "containers": len(containers),
 }
 ```
 
-In a program, a tool that returns pages gives a cursor. `fetch_all()` returns
-a list of pages, and `next()` reads one page.
+In a program, a tool that returns pages gives a cursor. `fetch_all()` reads all
+pages and returns one list, and `next()` reads one page.
 
 The program runs in [Monty](https://github.com/pydantic/monty), a sandbox
 interpreter for a subset of Python, in a separate worker process. It has no

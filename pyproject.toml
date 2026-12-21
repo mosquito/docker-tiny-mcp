@@ -8,8 +8,8 @@ license-files = ["LICENSE"]
 readme = "README.md"
 dependencies = [
     "aiodocker>=0.24",
-    "aiohttp-tiny-mcp[sqlite,jwt,skills]>=0.13.0",
-    "aiohttp-tiny-mcp[monty]>=0.13.0; python_version >= '3.11'",
+    "aiohttp-tiny-mcp[sqlite,jwt,skills]>=0.13.1",
+    "aiohttp-tiny-mcp[monty]>=0.13.1; python_version >= '3.11'",
     "argclass>=1.0",
 ]
 

@@ -183,15 +183,14 @@ volumes = await tools.volumes()
 containers = await tools.containers(all=True)
 volumes, containers = await asyncio.gather(volumes.fetch_all(), containers.fetch_all())
 {
-    "unused": [row["name"] for page in volumes for row in page if not row["used_by"]],
-    "stopped": [
-        row["name"] for page in containers for row in page if row["state"] != "running"
-    ],
+    "unused": [row["name"] for row in volumes if not row["used_by"]],
+    "stopped": [row["name"] for row in containers if row["state"] != "running"],
 }
 ```
 
-`fetch_all()` returns a list of pages. Use it for short lists. For a long log,
-read one page at a time with `next()` and keep only what you need.
+`fetch_all()` reads all pages and returns one list. Use it for short lists.
+For a long log, read one page at a time with `next()` and keep only what you
+need.
 
 A tool that asks for confirmation also asks inside a program. The program
 continues after the user answers. A refusal stops only that call, so check each
