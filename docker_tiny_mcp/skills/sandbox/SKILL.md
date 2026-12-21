@@ -10,6 +10,7 @@ Use Docker MCP for all sandbox work.
 ## Select a work volume and images
 
 1. Start each session with `volumes({})`. Read all names and descriptions.
+   If the result has `nextCursor`, pass it as `cursor` to read the next page.
    Reuse a volume when its purpose matches this work. Check `used_by` before
    writing to it. Other containers can still be using its files.
 2. If you need a new volume, call `create_volume`. Give it a name for this
@@ -89,15 +90,20 @@ output. A command that failed is a result with its exit code, not an error.
 `timed_out` is true when the server stopped the container at `seconds`.
 
 Read the output with `logs` and the container name. This also works while the
-task is working. Use `contains` to keep only the lines you need, and pass the
-returned `cursor` as `since` to read only what is new:
+task is working. The newest line is first. Use `contains` to keep only the
+lines you need. If the result has `nextCursor`, pass it as `cursor` with the
+same arguments to read older lines:
 
 ```json
 {"container":"CONTAINER_NAME","stream":"stderr","contains":"error"}
 ```
 
+Each line starts with its time. To read only what is new, pass the time of the
+newest line as `since`. To read the output from its start, set `reverse` to
+false:
+
 ```json
-{"container":"CONTAINER_NAME","since":"CURSOR"}
+{"container":"CONTAINER_NAME","since":"TIME_OF_NEWEST_LINE","reverse":false}
 ```
 
 To stop the work, cancel the task: use the task support of your client or
@@ -126,8 +132,11 @@ from tasks import Job
 job = Job(id="TASK_ID")
 result = await job.wait()
 output = await tools.logs(container=result["container"], contains="error")
-{"exit_code": result["exit_code"], "errors": output["lines"]}
+{"exit_code": result["exit_code"], "errors": await output.next()}
 ```
+
+In a program, a tool that returns pages gives a cursor. `await output.next()`
+reads one page, newest line first, and returns `None` after the last page.
 
 `await job.cancel()` cancels the task, and the server stops the container.
 
@@ -170,12 +179,18 @@ For example, this program finds the unused volumes and the stopped containers:
 import asyncio
 import tools
 
-volumes, containers = await asyncio.gather(tools.volumes(), tools.containers(all=True))
+volumes = await tools.volumes()
+containers = await tools.containers(all=True)
+volumes, containers = await asyncio.gather(volumes.fetch_all(), containers.fetch_all())
 {
-    "unused": [row["name"] for row in volumes["volumes"] if not row["used_by"]],
-    "stopped": [row["name"] for row in containers["containers"] if row["state"] != "running"],
+    "unused": [row["name"] for row in volumes if not row["used_by"]],
+    "stopped": [row["name"] for row in containers if row["state"] != "running"],
 }
 ```
+
+`fetch_all()` reads all pages and returns one list. Use it for short lists.
+For a long log, read one page at a time with `next()` and keep only what you
+need.
 
 A tool that asks for confirmation also asks inside a program. The program
 continues after the user answers. A refusal stops only that call, so check each

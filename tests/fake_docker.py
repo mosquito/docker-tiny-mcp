@@ -313,7 +313,11 @@ class FakeDocker:
         return web.json_response(shown)
 
     async def container_logs(self, request: web.Request) -> web.StreamResponse:
-        """Filter one log stream by stdout/stderr, since, and tail, as Docker does."""
+        """Filter one log stream by stdout/stderr, since, tail, and until, as Docker does.
+
+        The daemon counts `tail` across the two streams and applies it before `until`.
+        It reads the lines in the stored order, which is not always the order of the times.
+        """
         identity = self.resolve(request)
         query = request.query
         wanted = {
@@ -328,6 +332,11 @@ class FakeDocker:
         tail = query.get("tail")
         if tail and tail.isdigit():
             held = held[-int(tail) :]
+        until = query.get("until")
+        if until:
+            # The daemon stops at the first line after `until`. It does not look further.
+            late = [index for index, item in enumerate(held) if epoch_of(item[0]) > float(until)]
+            held = held[: late[0]] if late else held
         lines = [item for item in held if item[1] in wanted]
         dated = query.get("timestamps") in ("1", "true", "True")
         response = web.StreamResponse()

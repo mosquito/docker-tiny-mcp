@@ -213,7 +213,7 @@ start a new one.
 | Tool | Does |
 | --- | --- |
 | `containers` | List containers, filtered by name and by whether they run |
-| `logs` | What it wrote, dated, with a cursor for reading only what is new |
+| `logs` | What it wrote, dated, newest line first, one page at a time |
 | `images` | Images with sizes, and what still holds each one |
 | `networks`, `volumes` | What is attached, and what mounts what |
 | `events` | What the daemon did lately: started, died, removed |
@@ -238,6 +238,13 @@ Use `tasks/get` to check a download or get its result. Use `tasks/cancel` to
 cancel it. Clients without native Tasks can use `mcp_task_get` and
 `mcp_task_cancel`. When `create` downloads an image, it waits for the download
 before it creates the container.
+
+`containers`, `images`, `networks`, `volumes`, `events` and `logs` return one
+page: `items` and `nextCursor`. Pass `nextCursor` as `cursor` with the same
+arguments to read the next page. The cursor holds a position and the server
+keeps no state for it. `logs` and `events` start at the newest entry; set
+`reverse` to false to read from the oldest. In `logs`, a page of older lines
+reads the log from its start to the cursor, so it costs more for a long log.
 
 Use `run` for a command that is longer than `exec` permits. It takes the
 arguments of `create` and a required `command`. Docker runs the command in a
@@ -277,12 +284,17 @@ list and the container list in parallel and returns the unused volumes:
 import asyncio
 import tools
 
-volumes, containers = await asyncio.gather(tools.volumes(), tools.containers(all=True))
+volumes = await tools.volumes()
+containers = await tools.containers(all=True)
+volumes, containers = await asyncio.gather(volumes.fetch_all(), containers.fetch_all())
 {
-    "unused": [row["name"] for row in volumes["volumes"] if not row["used_by"]],
-    "containers": containers["total"],
+    "unused": [row["name"] for row in volumes if not row["used_by"]],
+    "containers": len(containers),
 }
 ```
+
+In a program, a tool that returns pages gives a cursor. `fetch_all()` reads all
+pages and returns one list, and `next()` reads one page.
 
 The program runs in [Monty](https://github.com/pydantic/monty), a sandbox
 interpreter for a subset of Python, in a separate worker process. It has no
@@ -397,7 +409,7 @@ from docker_tiny_mcp.models import ContainerFilter
 
 async def show(client):
     listed = await tools.containers(ContainerFilter(all=True), client)
-    return [item.name for item in listed.containers]
+    return [item.name for item in listed.items]
 ```
 
 **One file per tool, holding the whole tool.** `tools/stats.py` has the two

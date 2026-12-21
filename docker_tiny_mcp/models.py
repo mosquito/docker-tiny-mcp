@@ -24,7 +24,10 @@ class ContainerFilter(BaseModel):
         None,
         description="Keep only containers whose name contains this text.",
     )
-    limit: int = Field(50, ge=1, le=500, description="Most containers to return.")
+    limit: int = Field(50, ge=1, le=500, description="Most containers in one page.")
+    cursor: str | None = Field(
+        None, description="`nextCursor` of the previous page. Omit it for the first page."
+    )
 
 
 class ContainerRef(BaseModel):
@@ -54,17 +57,27 @@ class RemoveRequest(ContainerRef):
 
 
 class LogRequest(ContainerRef):
-    lines: int = Field(100, ge=1, le=5000, description="How many last lines to read.")
+    lines: int = Field(100, ge=1, le=5000, description="Most lines in one page.")
     stream: Literal["both", "stdout", "stderr"] = Field("both", description="Which stream to read.")
     since: str | None = Field(
         None,
         description=(
-            "Read only what was written after this time. Pass the `cursor` of "
-            "an earlier read to see what is new since then."
+            "Read only what was written after this time. Pass the time of the "
+            "newest line of an earlier read to see what is new since then."
         ),
     )
     contains: str | None = Field(
         None, description="Keep only lines holding this text. Case is ignored."
+    )
+    reverse: bool = Field(
+        True,
+        description=(
+            "True reads from the newest line to older lines. False reads from the "
+            "oldest line, or from `since`, to newer lines."
+        ),
+    )
+    cursor: str | None = Field(
+        None, description="`nextCursor` of the previous page. Omit it for the first page."
     )
 
 
@@ -274,6 +287,10 @@ class ImageFilter(BaseModel):
     unused: bool = Field(
         False, description="Keep only images no container uses. What is safe to remove."
     )
+    limit: int = Field(100, ge=1, le=500, description="Most images in one page.")
+    cursor: str | None = Field(
+        None, description="`nextCursor` of the previous page. Omit it for the first page."
+    )
 
 
 class ImageRef(BaseModel):
@@ -356,6 +373,10 @@ class FixedNetworkPruneRequest(BaseModel):
 
 class NameFilter(BaseModel):
     name: str | None = Field(None, description="Keep only those whose name contains this text.")
+    limit: int = Field(100, ge=1, le=500, description="Most rows in one page.")
+    cursor: str | None = Field(
+        None, description="`nextCursor` of the previous page. Omit it for the first page."
+    )
 
 
 class EventFilter(BaseModel):
@@ -363,7 +384,17 @@ class EventFilter(BaseModel):
         300, ge=1, le=86_400, description="How far back to look, in seconds from now."
     )
     container: str | None = Field(None, description="Match a container by exact name or ID prefix.")
-    limit: int = Field(100, ge=1, le=1000, description="Most events to return, newest last.")
+    limit: int = Field(100, ge=1, le=1000, description="Most events in one page.")
+    reverse: bool = Field(
+        True,
+        description=(
+            "True reads from the newest event to older events. False reads from "
+            "the oldest event in the window to newer events."
+        ),
+    )
+    cursor: str | None = Field(
+        None, description="`nextCursor` of the previous page. Omit it for the first page."
+    )
 
 
 class Container(BaseModel):
@@ -378,6 +409,8 @@ class Container(BaseModel):
 
 
 class Containers(BaseModel):
+    """Every container, for the `docker://containers` resource."""
+
     containers: list[Container]
     shown: int = Field(description="How many are listed here.")
     total: int = Field(description="How many matched, before the limit.")
@@ -426,6 +459,8 @@ class Image(BaseModel):
 
 
 class Images(BaseModel):
+    """Every image, for the `docker://images` resource."""
+
     images: list[Image]
     total: int
     reclaimable_mb: float = Field(0.0, description="Size of the listed images no container uses.")
@@ -440,11 +475,6 @@ class Network(BaseModel):
     containers: list[str] = Field(default_factory=list, description="What is attached.")
 
 
-class Networks(BaseModel):
-    networks: list[Network]
-    total: int
-
-
 class Volume(BaseModel):
     name: str
     driver: str
@@ -454,11 +484,6 @@ class Volume(BaseModel):
     used_by: list[str] = Field(
         default_factory=list, description="Containers mounting it. Empty means safe to remove."
     )
-
-
-class Volumes(BaseModel):
-    volumes: list[Volume]
-    total: int
 
 
 class CreatedVolume(BaseModel):
@@ -487,22 +512,6 @@ class LogLine(BaseModel):
         stamp = f"{self.at} " if self.at else ""
         mark = f"{'err' if self.stream == 'stderr' else 'out'} " if tagged else ""
         return f"{stamp}{mark}{self.text}"
-
-
-class Logs(BaseModel):
-    container: str
-    lines: list[str] = Field(
-        description=(
-            'One line each, written as "<time> <text>". Where both streams '
-            'were read, the stream stands between them: "<time> err <text>".'
-        )
-    )
-    shown: int = Field(description="How many lines are here.")
-    truncated: bool = Field(description="True where older lines were left out.")
-    cursor: str | None = Field(
-        None,
-        description="Time of the last line. Pass it as `since` to read only what follows.",
-    )
 
 
 class Executed(BaseModel):
@@ -577,12 +586,6 @@ class Event(BaseModel):
     action: str = Field(description="start, die, destroy, pull, and so on.")
     subject: str = Field(description="Name of what it happened to.")
     exit_code: int | None = Field(None, description="Set on a container that died.")
-
-
-class Events(BaseModel):
-    events: list[Event]
-    shown: int
-    total: int = Field(description="How many matched, before the limit.")
 
 
 class Pruned(BaseModel):

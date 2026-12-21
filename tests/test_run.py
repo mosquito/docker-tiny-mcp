@@ -101,7 +101,7 @@ async def test_logs_read_the_output_by_the_name_and_the_id_of_the_status(url, re
         assert message == Runs.message("invented", identity[:12])
         fake.logs[identity] = [("2026-09-01T10:00:01Z", "stdout", "compiling")]
         by_name = await client.call_tool("logs", {"container": "invented"})
-        assert by_name.structured_content["lines"] == ["2026-09-01T10:00:01Z out compiling"]
+        assert by_name.structured_content["items"] == ["2026-09-01T10:00:01Z out compiling"]
 
         fake.logs[identity].append(("2026-09-01T10:00:02Z", "stderr", "one test failed"))
         fake.finish("invented", 1)
@@ -111,7 +111,7 @@ async def test_logs_read_the_output_by_the_name_and_the_id_of_the_status(url, re
         by_id = await client.call_tool("logs", {"container": identity[:12], "stream": "stderr"})
 
     assert result.structured_content["exit_code"] == 1
-    assert by_id.structured_content["lines"] == ["2026-09-01T10:00:02Z one test failed"]
+    assert by_id.structured_content["items"] == ["2026-09-01T10:00:02Z one test failed"]
 
 
 async def test_the_watcher_completes_a_task_when_the_container_exits(url, registry, client, fake):

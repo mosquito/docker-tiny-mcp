@@ -113,14 +113,19 @@ async def test_an_untagged_image_reports_no_tags():
 
 async def test_listing_filters_by_name(client):
     listed = await tools.containers(ContainerFilter(all=True, name="work"), client)
-    assert [item.name for item in listed.containers] == ["worker"]
-    assert listed.total == 1
+    assert [item.name for item in listed.items] == ["worker"]
+    assert listed.next_cursor is None
 
 
-async def test_the_limit_bounds_what_is_returned_but_not_what_matched(client):
-    listed = await tools.containers(ContainerFilter(all=True, limit=1), client)
-    assert listed.shown == 1
-    assert listed.total == 2
+async def test_the_limit_is_the_size_of_one_page(client):
+    first = await tools.containers(ContainerFilter(all=True, limit=1), client)
+    assert len(first.items) == 1
+    assert first.next_cursor, "one more container matched, so the page has a continuation"
+    rest = await tools.containers(
+        ContainerFilter(all=True, limit=1, cursor=first.next_cursor), client
+    )
+    assert rest.next_cursor is None
+    assert {item.name for item in first.items + rest.items} == {"cache", "worker"}
 
 
 async def test_a_name_that_matches_nothing_is_said_plainly(client):
@@ -145,39 +150,40 @@ async def test_a_partial_name_that_matches_several_is_refused(client, fake):
 
 async def test_logs_are_read_from_the_end(client):
     written = await tools.logs(LogRequest(container="worker", lines=1), client)
-    assert written.lines == ["2026-09-13T10:00:02.000000000Z err ValueError: no such queue"]
-    assert written.truncated is True, "the line before it was left out and nothing said so"
+    assert written.items == ["2026-09-13T10:00:02.000000000Z err ValueError: no such queue"]
+    assert written.next_cursor, "the line before it was left out and nothing said so"
 
 
-async def test_a_whole_log_is_not_reported_as_truncated(client):
+async def test_a_whole_log_has_no_next_page(client):
     written = await tools.logs(LogRequest(container="worker", lines=100), client)
-    assert written.shown == 2
-    assert written.truncated is False
+    assert len(written.items) == 2
+    assert written.next_cursor is None
 
 
 async def test_one_stream_still_returns_what_was_asked_for(client, fake):
     """The daemon counts `tail` over both streams and filters afterwards, so
-    asking it for six lines of stderr returns about three. Asking for more and
-    trimming is the only lever the API gives."""
+    asking it for six lines of stderr returns about three. The tool examines
+    more lines than it returns."""
     fake.logs["1111111111112222222222"] = [
         (stamp(second), "stdout" if second % 2 else "stderr", f"line {second}")
         for second in range(1, 21)
     ]
     written = await tools.logs(LogRequest(container="cache", stream="stderr", lines=6), client)
-    assert written.shown == 6
-    assert all("line" in line for line in written.lines)
+    assert [line.split(" ", 1)[1] for line in written.items] == [
+        f"line {second}" for second in (20, 18, 16, 14, 12, 10)
+    ]
 
 
 async def test_images_are_filtered_by_reference(client):
     listed = await tools.images(ImageFilter(reference="redis*"), client)
-    assert [item.tags for item in listed.images] == [["redis:7"]]
+    assert [item.tags for item in listed.items] == [["redis:7"]]
 
 
 async def test_local_reference_pattern_matches_the_start_of_the_tag(client, fake):
     for tag in ("localhost/tool:v1", "example.org/localhost/tool:v1"):
         fake.images.append({"Id": tag, "RepoTags": [tag]})
     listed = await tools.images(ImageFilter(reference="localhost/*"), client)
-    assert [item.tags for item in listed.images] == [["localhost/tool:v1"]]
+    assert [item.tags for item in listed.items] == [["localhost/tool:v1"]]
 
 
 async def test_info_counts_what_is_running(client):
@@ -439,44 +445,48 @@ async def test_a_cursor_is_turned_into_what_the_daemon_reads():
     assert "." not in as_epoch("2026-09-13T20:30:42Z")
 
 
-async def test_a_cursor_reads_only_what_is_new(client):
+async def test_the_time_of_the_newest_line_reads_only_what_is_new(client):
     first = await tools.logs(LogRequest(container="cache"), client)
-    assert first.cursor == "2026-09-13T10:00:02.000000000Z"
-    again = await tools.logs(LogRequest(container="cache", since=first.cursor), client)
-    assert again.lines == [], "the line the cursor came from must not arrive twice"
+    newest = first.items[0].split(" ", 1)[0]
+    assert newest == "2026-09-13T10:00:02.000000000Z"
+    again = await tools.logs(LogRequest(container="cache", since=newest), client)
+    assert again.items == [], "the line the time came from must not arrive twice"
+    assert again.next_cursor is None
 
 
 async def test_one_stream_alone_is_not_tagged(client):
     written = await tools.logs(LogRequest(container="worker", stream="stderr"), client)
-    assert written.lines == ["2026-09-13T10:00:02.000000000Z ValueError: no such queue"]
+    assert written.items == ["2026-09-13T10:00:02.000000000Z ValueError: no such queue"]
 
 
 async def test_a_noisy_log_is_narrowed_rather_than_widened(client):
     written = await tools.logs(LogRequest(container="cache", contains="DISK"), client)
-    assert [line.split(" ", 2)[-1] for line in written.lines] == ["saving to disk"]
+    assert [line.split(" ", 2)[-1] for line in written.items] == ["saving to disk"]
 
 
 async def test_both_streams_are_merged_in_the_order_they_were_written(client):
-    written = await tools.logs(LogRequest(container="worker"), client)
-    assert [line.split(" ")[1] for line in written.lines] == ["out", "err"]
+    written = await tools.logs(LogRequest(container="worker", reverse=False), client)
+    assert [line.split(" ")[1] for line in written.items] == ["out", "err"]
+    newest_first = await tools.logs(LogRequest(container="worker"), client)
+    assert newest_first.items == written.items[::-1]
 
 
 async def test_an_image_reports_what_still_holds_it(client):
     listed = await tools.images(ImageFilter(), client)
-    held = {tuple(item.tags): item.used_by for item in listed.images}
+    held = {tuple(item.tags): item.used_by for item in listed.items}
     assert held[("redis:7",)] == ["cache"]
     assert held[("postgres:16",)] == []
 
 
 async def test_only_the_images_nothing_uses_are_worth_reclaiming(client):
     listed = await tools.images(ImageFilter(unused=True), client)
-    assert [item.tags for item in listed.images] == [["postgres:16"]]
-    assert listed.reclaimable_mb == 420.0
+    assert [item.tags for item in listed.items] == [["postgres:16"]]
+    assert listed.items[0].size_mb == 420.0
 
 
 async def test_a_volume_reports_what_mounts_it(client):
     listed = await tools.volumes(NameFilter(), client)
-    mounted = {item.name: item.used_by for item in listed.volumes}
+    mounted = {item.name: item.used_by for item in listed.items}
     assert mounted == {"cache-data": ["cache"], "orphan-data": []}
 
 
@@ -485,20 +495,20 @@ async def test_a_network_reports_its_subnet_and_what_is_attached(client):
     `Containers` out, and only inspecting one network reports it. So the
     answer is built from the containers, each of which names its networks."""
     listed = await tools.networks(NameFilter(), client)
-    attached = {item.name: item.containers for item in listed.networks}
+    attached = {item.name: item.containers for item in listed.items}
     assert attached == {"bridge": ["cache"], "shop_default": ["worker"]}
-    assert [item.subnets for item in listed.networks if item.name == "bridge"] == [
-        ["172.17.0.0/16"]
-    ]
+    assert [item.subnets for item in listed.items if item.name == "bridge"] == [["172.17.0.0/16"]]
 
 
 async def test_events_say_what_happened_before_now(client):
-    listed = await tools.events(EventFilter(), client)
-    assert [(item.action, item.subject) for item in listed.events] == [
+    listed = await tools.events(EventFilter(reverse=False), client)
+    assert [(item.action, item.subject) for item in listed.items] == [
         ("die", "worker"),
         ("start", "cache"),
     ]
-    assert listed.events[0].exit_code == 1
+    assert listed.items[0].exit_code == 1
+    newest_first = await tools.events(EventFilter(), client)
+    assert newest_first.items == listed.items[::-1]
 
 
 @pytest.mark.parametrize("selector", ["worker", "333333333333"])
@@ -511,7 +521,7 @@ async def test_events_are_narrowed_to_one_container(client, fake, selector):
         }
     )
     listed = await tools.events(EventFilter(container=selector), client)
-    assert [item.subject for item in listed.events] == ["worker"]
+    assert [item.subject for item in listed.items] == ["worker"]
 
 
 async def test_counters_become_a_rate_rather_than_a_total(client):

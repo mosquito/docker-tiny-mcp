@@ -60,7 +60,7 @@ async def test_real_daemon_reports_itself(real_daemon):
 
 async def test_real_containers_reshape_without_losing_anything(real_daemon):
     listed = await tools.containers(ContainerFilter(all=True, limit=500), real_daemon)
-    for item in listed.containers:
+    for item in listed.items:
         assert item.id and len(item.id) == 12
         assert item.name
         assert item.state
@@ -68,7 +68,7 @@ async def test_real_containers_reshape_without_losing_anything(real_daemon):
 
 async def test_real_images_reshape(real_daemon):
     listed = await tools.images(ImageFilter(), real_daemon)
-    for item in listed.images:
+    for item in listed.items:
         assert item.size_mb >= 0
 
 
@@ -143,16 +143,17 @@ async def test_a_real_container_can_be_lived_with_end_to_end(real_daemon):
             assert read.contents[0].text == "written\n"
 
             written = await client.call_tool("logs", {"container": name})
-            assert any("ready" in line for line in written.structured_content["lines"])
-            cursor = written.structured_content["cursor"]
-            again = await client.call_tool("logs", {"container": name, "since": cursor})
-            assert again.structured_content["lines"] == []
+            lines = written.structured_content["items"]
+            assert any("ready" in line for line in lines)
+            newest = lines[0].split(" ", 1)[0]
+            again = await client.call_tool("logs", {"container": name, "since": newest})
+            assert again.structured_content["items"] == []
 
             counted = await client.call_tool("stats", {"container": name})
             assert counted.structured_content["memory_mb"] > 0
 
             happened = await client.call_tool("events", {"container": name, "seconds": 120})
-            assert any(item["action"] == "start" for item in happened.structured_content["events"])
+            assert any(item["action"] == "start" for item in happened.structured_content["items"])
 
             stopped = await client.call_tool("stop", {"container": name, "seconds": 1})
             assert stopped.structured_content["state"] == "exited"

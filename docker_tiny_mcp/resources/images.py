@@ -4,10 +4,15 @@ from __future__ import annotations
 
 from aiodocker import Docker
 
-from docker_tiny_mcp import tools
-from docker_tiny_mcp.models import ImageFilter, Images, Nothing
+from docker_tiny_mcp.models import Images, Nothing
+from docker_tiny_mcp.tools.images import matching, newest_first
 
 
 async def images(args: Nothing, client: Docker) -> Images:
     """Every image held locally."""
-    return await tools.images(ImageFilter(), client)
+    listed = [image for _, image in sorted(await matching(client), key=newest_first)]
+    return Images(
+        images=listed,
+        total=len(listed),
+        reclaimable_mb=round(sum(item.size_mb for item in listed if not item.used_by), 1),
+    )

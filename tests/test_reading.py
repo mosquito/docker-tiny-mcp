@@ -177,8 +177,9 @@ async def test_listing_containers_shows_the_running_ones(url):
         result = await client.call_tool("containers", {})
 
     listed = result.structured_content
-    assert [item["name"] for item in listed["containers"]] == ["cache"]
-    assert listed["containers"][0]["ports"] == ["0.0.0.0:6379->6379/tcp"]
+    assert [item["name"] for item in listed["items"]] == ["cache"]
+    assert listed["items"][0]["ports"] == ["0.0.0.0:6379->6379/tcp"]
+    assert listed.get("nextCursor") is None
 
 
 async def test_listing_everything_includes_the_stopped_ones(url):
@@ -186,7 +187,7 @@ async def test_listing_everything_includes_the_stopped_ones(url):
         await client.initialize()
         result = await client.call_tool("containers", {"all": True})
 
-    assert {item["name"] for item in result.structured_content["containers"]} == {
+    assert {item["name"] for item in result.structured_content["items"]} == {
         "cache",
         "worker",
     }
@@ -197,7 +198,7 @@ async def test_containers_can_be_filtered_by_name(url):
         await client.initialize()
         result = await client.call_tool("containers", {"all": True, "name": "work"})
 
-    assert [item["name"] for item in result.structured_content["containers"]] == ["worker"]
+    assert [item["name"] for item in result.structured_content["items"]] == ["worker"]
 
 
 async def test_a_container_is_found_by_name_or_by_id_prefix(url):
@@ -234,10 +235,10 @@ async def test_logs_read_the_end_not_the_beginning(url):
         await client.initialize()
         result = await client.call_tool("logs", {"container": "worker", "lines": 1})
 
-    assert result.structured_content["lines"] == [
+    assert result.structured_content["items"] == [
         "2026-09-13T10:00:02.000000000Z err ValueError: no such queue"
     ]
-    assert result.structured_content["cursor"] == "2026-09-13T10:00:02.000000000Z"
+    assert result.structured_content["nextCursor"], "an older line is on the next page"
 
 
 async def test_images_are_listed_with_their_sizes(url):
@@ -245,7 +246,7 @@ async def test_images_are_listed_with_their_sizes(url):
         await client.initialize()
         result = await client.call_tool("images", {})
 
-    listed = {item["tags"][0]: item["size_mb"] for item in result.structured_content["images"]}
+    listed = {item["tags"][0]: item["size_mb"] for item in result.structured_content["items"]}
     assert listed == {"redis:7": 130.0, "postgres:16": 420.0}
 
 
@@ -254,7 +255,7 @@ async def test_images_can_be_filtered(url):
         await client.initialize()
         result = await client.call_tool("images", {"reference": "postgres*"})
 
-    assert result.structured_content["total"] == 1
+    assert [item["tags"] for item in result.structured_content["items"]] == [["postgres:16"]]
 
 
 async def test_info_reports_the_daemon(url):

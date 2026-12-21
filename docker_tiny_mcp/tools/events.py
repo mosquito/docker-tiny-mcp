@@ -12,10 +12,11 @@ from typing import Any
 
 from aiodocker import Docker
 from aiodocker.jsonstream import json_stream_list
+from aiohttp_tiny_mcp import Page
 
-from docker_tiny_mcp import daemon
+from docker_tiny_mcp import daemon, paging
 from docker_tiny_mcp.errors import clear
-from docker_tiny_mcp.models import Event, EventFilter, Events, short
+from docker_tiny_mcp.models import Event, EventFilter, short
 
 
 def event_of(raw: dict[str, Any]) -> Event:
@@ -49,16 +50,22 @@ async def history(client: Docker, since: float, until: float) -> list[dict[str, 
     return [dict(item) for item in raw]
 
 
-async def events(args: EventFilter, client: Docker) -> Events:
+def moment(raw: dict[str, Any]) -> int:
+    """Read the time of an event in nanoseconds. Old daemons report only seconds."""
+    return int(raw.get("timeNano") or int(raw.get("time") or 0) * 1_000_000_000)
+
+
+async def events(args: EventFilter, client: Docker) -> Page[Event]:
     """What the daemon has done lately: containers started, died or removed.
 
     This is how to answer "when did it restart" and "what happened just
     before it stopped", which no amount of reading the current state will
-    say. Ask for a wider `seconds` if nothing comes back.
+    say. The newest event is first unless `reverse` is false. Ask for a wider
+    `seconds` if nothing comes back.
     """
     now = epoch()
     listed = []
-    for raw in await history(client, now - args.seconds, now):
+    for raw in sorted(await history(client, now - args.seconds, now), key=moment):
         event = event_of(raw)
         if args.container:
             name = args.container.removeprefix("/")
@@ -67,6 +74,8 @@ async def events(args: EventFilter, client: Docker) -> Events:
                 continue
             if event.subject != name and not actor_id.startswith(name):
                 continue
-        listed.append(event)
-    kept = listed[-args.limit :]
-    return Events(events=kept, shown=len(kept), total=len(listed))
+        listed.append((moment(raw), event))
+    rows, token = paging.walk(
+        listed, lambda row: row[0], args.cursor, args.limit, reverse=args.reverse
+    )
+    return Page(items=[event for _, event in rows], next_cursor=token)
