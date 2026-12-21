@@ -209,15 +209,34 @@ class Parser(argclass.Parser):
         default=False,
         help="Talk over standard input and output instead of listening on a port.",
     )
-    stdio_resources: Literal["native", "tool"] = argclass.Argument(
-        default="native",
-        choices=("native", "tool"),
-        help="Select native resources or resource tools for stdio clients.",
+    stdio_tools: Literal["native", "code"] | None = argclass.Argument(
+        default=None,
+        choices=("native", "code"),
+        help=(
+            "Show stdio clients only the Docker tools (native) or only code_mode (code). "
+            "Without a value, the clients see both."
+        ),
     )
-    stdio_prompts: Literal["native", "resource", "tool"] = argclass.Argument(
+    stdio_resources: Literal["native", "tool", "code"] = argclass.Argument(
         default="native",
-        choices=("native", "resource", "tool"),
+        choices=("native", "tool", "code"),
+        help=(
+            "Select native resources, resource tools, or resources inside code_mode "
+            "for stdio clients."
+        ),
+    )
+    stdio_prompts: Literal["native", "resource", "tool", "code"] = argclass.Argument(
+        default="native",
+        choices=("native", "resource", "tool", "code"),
         help="Select the prompt interface for stdio clients.",
+    )
+    stdio_extensions: Literal["native", "core"] | None = argclass.Argument(
+        default=None,
+        choices=("native", "core"),
+        help=(
+            "Select the form of the extensions for stdio clients on a revision with "
+            "native extensions: their methods only (native), or also their tools (core)."
+        ),
     )
     jwt = JWT(
         title="JWT authentication",
@@ -289,6 +308,16 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
         raise SystemExit("--code-mode-timeout must be greater than 0")
     if parser.code_mode_max_calls <= 0:
         raise SystemExit("--code-mode-max-calls must be greater than 0")
+    code_mode = not parser.no_code_mode and find_spec("pydantic_monty") is not None
+    # `run_stdio` refuses these combinations too. This check names the flags.
+    if parser.stdio and parser.stdio_tools == "code" and not code_mode:
+        raise SystemExit("--stdio-tools code needs Code Mode")
+    for flag, form in (
+        ("--stdio-resources", parser.stdio_resources),
+        ("--stdio-prompts", parser.stdio_prompts),
+    ):
+        if parser.stdio and form == "code" and not (code_mode and parser.stdio_tools != "native"):
+            raise SystemExit(f"{flag} code needs Code Mode and is not for --stdio-tools native")
     create_limits = CreateLimits(max_shm_size=parser.max_shm_size)
     storage = SqliteStorage(parser.state)
     client = Docker(url=parser.docker_url) if parser.docker_url else Docker()
@@ -330,7 +359,7 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
             network=parser.network,
             create_limits=create_limits,
             sharing=sharing,
-            code_mode=not parser.no_code_mode and find_spec("pydantic_monty") is not None,
+            code_mode=code_mode,
             code_mode_timeout=parser.code_mode_timeout,
             code_mode_max_calls=parser.code_mode_max_calls,
         ),
@@ -417,7 +446,13 @@ async def stdio(parser: Parser) -> None:
         log.warning("the pre-shared key authenticates HTTP requests only; stdio ignores it")
     tasks = await background(registry, storage, client)
     try:
-        await run_stdio(registry, resources=parser.stdio_resources, prompts=parser.stdio_prompts)
+        await run_stdio(
+            registry,
+            tools=parser.stdio_tools,
+            resources=parser.stdio_resources,
+            prompts=parser.stdio_prompts,
+            extensions=parser.stdio_extensions,
+        )
     finally:
         for task in tasks:
             task.cancel()

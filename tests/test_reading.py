@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import json
 import sys
+from importlib.util import find_spec
 
 import pytest
 from aiohttp_tiny_mcp import Client, ClientError, StdioClient
 from aiohttp_tiny_mcp.extensions.skills import SKILLS_EXTENSION
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
+
+from docker_tiny_mcp.__main__ import Parser, stdio
 
 pytestmark = pytest.mark.asyncio
 
@@ -154,6 +157,56 @@ async def test_stdio_prompts_and_server_metadata(docker_url, tmp_path, monkeypat
     assert (catalogue["ttlMs"], catalogue["cacheScope"]) == (0, "private")
     messages = json.loads(result.content[0].text)["messages"]
     assert "Find what is taking space" in messages[0]["content"]["text"]
+
+
+async def offered(docker_url, tmp_path, *flags):
+    """Start the stdio server with these flags. Return what a client sees."""
+    async with StdioClient.spawn(
+        sys.executable,
+        "-m",
+        "docker_tiny_mcp",
+        "--stdio",
+        "--docker-url",
+        docker_url,
+        "--state",
+        str(tmp_path / "stdio.sqlite3"),
+        *flags,
+        adapter=MODERN,
+    ) as client:
+        found = await client.initialize()
+        names = {tool.name for tool in await client.list_tools()}
+        program = 'import resources\n(await resources.read("docker://info"))["contents"][0]["uri"]'
+        result = await client.call_tool("code_mode", {"code": program}) if "code" in flags else None
+    return found["capabilities"], names, result
+
+
+@pytest.mark.skipif(find_spec("pydantic_monty") is None, reason="Code Mode needs Monty")
+async def test_stdio_shows_only_the_selected_tools(docker_url, tmp_path):
+    _, both, _ = await offered(docker_url, tmp_path)
+    assert {"code_mode", "containers", "logs"} <= both
+
+    _, native, _ = await offered(docker_url, tmp_path, "--stdio-tools", "native")
+    assert "code_mode" not in native and {"containers", "logs"} <= native
+
+    forms = ("--stdio-tools", "code", "--stdio-resources", "code", "--stdio-prompts", "code")
+    capabilities, code, result = await offered(docker_url, tmp_path, *forms)
+    assert code == {"code_mode"}
+    assert "resources" not in capabilities and "prompts" not in capabilities
+    assert result.structured_content == "docker://info"
+
+
+@pytest.mark.parametrize(
+    "flags, message",
+    [
+        (["--stdio-tools", "code", "--no-code-mode"], "--stdio-tools code needs Code Mode"),
+        (["--stdio-resources", "code", "--no-code-mode"], "--stdio-resources code needs"),
+        (["--stdio-prompts", "code", "--stdio-tools", "native"], "--stdio-prompts code needs"),
+    ],
+)
+async def test_stdio_refuses_the_code_form_without_code_mode(docker_url, tmp_path, flags, message):
+    arguments = ["--stdio", "--docker-url", docker_url, "--state", str(tmp_path / "s.sqlite3")]
+    with pytest.raises(SystemExit, match=message):
+        await stdio(Parser().parse_args(arguments + flags))
 
 
 async def test_anything_destructive_says_so(url):

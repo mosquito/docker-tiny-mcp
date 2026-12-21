@@ -56,9 +56,23 @@ catalogue. A prompt URI uses one query parameter per argument, as in
 `prompt://diagnose?container=worker`. Set `prompts=tool` to use
 `mcp_prompts_list` and `mcp_prompts_get`.
 
-For stdio, use `--stdio-resources tool` for resource tools and
-`--stdio-prompts tool` for prompt tools. Use `--stdio-prompts resource` to
-add prompts to the resource catalogue.
+For stdio, the same values are command-line options, one value for each:
+
+| Option | Values | URL parameter |
+| --- | --- | --- |
+| `--stdio-tools` | `native`, `code` | `tools` |
+| `--stdio-resources` | `native`, `tool`, `code` | `resources` |
+| `--stdio-prompts` | `native`, `resource`, `tool`, `code` | `prompts` |
+| `--stdio-extensions` | `native`, `core` | `extensions` |
+
+Use `--stdio-resources tool` for resource tools and `--stdio-prompts tool` for
+prompt tools. Use `--stdio-prompts resource` to add prompts to the resource
+catalogue. To show a client only `code_mode`, with the resources and the
+prompts inside the program, use:
+
+```bash
+docker-tiny-mcp --stdio --stdio-tools code --stdio-resources code --stdio-prompts code
+```
 
 Read `skill://sandbox/SKILL.md` to share work files, `skill://debug/SKILL.md`
 to diagnose a container, or `skill://toolbox/SKILL.md` to build and reuse a CLI.
