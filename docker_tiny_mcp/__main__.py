@@ -185,11 +185,23 @@ class Parser(argclass.Parser):
             "for a worker and the tool calls. A timeout does not undo completed changes."
         ),
     )
-    code_mode_max_calls: int = argclass.Argument(
-        default=10_000,
+    code_mode_turn_timeout: float = argclass.Argument(
+        default=1.0,
+        help=(
+            "Seconds that one code_mode program can compute between two calls. "
+            "The limit stops a program that does not call the server, such as an endless loop."
+        ),
+    )
+    code_mode_user_concurrency: int = argclass.Argument(
+        default=16,
+        help="Programs of one user that code_mode runs at the same time.",
+    )
+    code_mode_max_calls: int | None = argclass.Argument(
+        default=None,
         help=(
             "Calls that one code_mode program can make. Tool calls, resource reads, "
-            "prompt requests and calls to the sandbox module count."
+            "prompt requests and calls to the sandbox module count. Without a value, "
+            "the limit of aiohttp-tiny-mcp applies."
         ),
     )
     share_image: str = argclass.Argument(
@@ -348,7 +360,11 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
     """
     if parser.code_mode_timeout <= 0:
         raise SystemExit("--code-mode-timeout must be greater than 0")
-    if parser.code_mode_max_calls <= 0:
+    if parser.code_mode_turn_timeout <= 0:
+        raise SystemExit("--code-mode-turn-timeout must be greater than 0")
+    if parser.code_mode_user_concurrency <= 0:
+        raise SystemExit("--code-mode-user-concurrency must be greater than 0")
+    if parser.code_mode_max_calls is not None and parser.code_mode_max_calls <= 0:
         raise SystemExit("--code-mode-max-calls must be greater than 0")
     code_mode = not parser.no_code_mode and find_spec("pydantic_monty") is not None
     if parser.stdio:
@@ -396,6 +412,8 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
             sharing=sharing,
             code_mode=code_mode,
             code_mode_timeout=parser.code_mode_timeout,
+            code_mode_turn_timeout=parser.code_mode_turn_timeout,
+            code_mode_user_concurrency=parser.code_mode_user_concurrency,
             code_mode_max_calls=parser.code_mode_max_calls,
         ),
         storage,

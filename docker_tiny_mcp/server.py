@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 from aiodocker import Docker
 from aiohttp_tiny_mcp import Hint, Icons, Registry
@@ -84,7 +85,9 @@ def build(
     sharing: Sharing | None = None,
     code_mode: bool = False,
     code_mode_timeout: float = 300.0,
-    code_mode_max_calls: int = 10_000,
+    code_mode_turn_timeout: float = 1.0,
+    code_mode_user_concurrency: int = 16,
+    code_mode_max_calls: int | None = None,
     runs: Runs | None = None,
 ) -> Registry:
     """Register handlers and provide the Docker client and deployment settings.
@@ -92,7 +95,11 @@ def build(
     Give `sharing` on the HTTP transport only. Without it there is no `share` tool.
     Set `code_mode` to add the `code_mode` tool. It needs Monty and Python 3.11.
     `code_mode_timeout` is the time in seconds that one program can run.
+    `code_mode_turn_timeout` is the time in seconds that one program can compute
+    between two calls. `code_mode_user_concurrency` is the number of programs of
+    one user that run at the same time.
     `code_mode_max_calls` is the number of calls that one program can make.
+    Without a value, the limit of aiohttp-tiny-mcp applies.
     Give `runs` to share the watcher of the `run` tasks with the caller.
     """
     registry.instructions = INSTRUCTIONS
@@ -309,7 +316,14 @@ def build(
         # Monty has no Python 3.10 release. Import it only when the tool is on.
         from aiohttp_tiny_mcp.monty import CodeMode
 
-        registry.extension(CodeMode(timeout=code_mode_timeout, max_calls=code_mode_max_calls))
+        limits: dict[str, Any] = {
+            "timeout": code_mode_timeout,
+            "turn_timeout": code_mode_turn_timeout,
+            "user_concurrency": code_mode_user_concurrency,
+        }
+        if code_mode_max_calls is not None:
+            limits["max_calls"] = code_mode_max_calls
+        registry.extension(CodeMode(**limits))
         registry.instructions += CODE_MODE_INSTRUCTIONS
     return registry
 

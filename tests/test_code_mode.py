@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import json
 import re
 from pathlib import Path
@@ -301,6 +302,45 @@ async def test_a_program_that_runs_past_the_timeout_fails(storage, client, fake)
     assert result.is_error and "timed out" in result.content[0].text
 
 
+async def test_the_turn_timeout_and_the_user_concurrency_follow_the_settings(docker_url, tmp_path):
+    arguments = ["--docker-url", docker_url, "--state", str(tmp_path / "state.sqlite3")]
+    program = """
+import sandbox
+
+limits = sandbox.budget()
+[limits["turn_timeout"], limits["user_concurrency"]]
+"""
+    changed = ["--code-mode-turn-timeout", "2.5", "--code-mode-user-concurrency", "3"]
+    for extra, expected in (([], [1.0, 16]), (changed, [2.5, 3])):
+        registry, storage, docker, _ = assemble(Parser().parse_args(arguments + extra))
+        try:
+            async with connect(registry) as caller:
+                result = await caller.call_tool("code_mode", {"code": program})
+            assert result.structured_content == expected
+        finally:
+            await registry.aclose()
+            await docker.close()
+            await storage.close()
+    for flag in ("--code-mode-turn-timeout", "--code-mode-user-concurrency"):
+        with pytest.raises(SystemExit, match=flag):
+            assemble(Parser().parse_args(arguments + [flag, "0"]))
+
+
+async def test_a_program_that_makes_no_call_stops_at_the_turn_timeout(docker_url, tmp_path):
+    arguments = ["--docker-url", docker_url, "--state", str(tmp_path / "state.sqlite3")]
+    registry, storage, docker, _ = assemble(
+        Parser().parse_args(arguments + ["--code-mode-turn-timeout", "0.2"])
+    )
+    try:
+        async with connect(registry) as caller:
+            result = await caller.call_tool("code_mode", {"code": "while True:\n    pass"})
+        assert result.is_error and "turn time limit" in result.content[0].text
+    finally:
+        await registry.aclose()
+        await docker.close()
+        await storage.close()
+
+
 async def test_the_call_limit_follows_the_settings(docker_url, tmp_path):
     arguments = ["--docker-url", docker_url, "--state", str(tmp_path / "state.sqlite3")]
     # Three calls: one to `sandbox.budget` and one for each page of `tools.volumes`.
@@ -313,7 +353,12 @@ await (await tools.volumes()).next()
 await (await tools.volumes()).next()
 limit
 """
-    for extra, limit, passes in (([], 10_000, True), (["--code-mode-max-calls", "2"], 2, False)):
+    # Monty has no Python 3.10 release, so import the class after the module check.
+    from aiohttp_tiny_mcp.monty import CodeMode
+
+    # Without the option, the limit of the library applies.
+    default = inspect.signature(CodeMode).parameters["max_calls"].default
+    for extra, limit, passes in (([], default, True), (["--code-mode-max-calls", "2"], 2, False)):
         registry, storage, docker, _ = assemble(Parser().parse_args(arguments + extra))
         try:
             async with connect(registry) as caller:
