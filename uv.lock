@@ -166,15 +166,15 @@ wheels = [
 
 [[package]]
 name = "aiohttp-tiny-mcp"
-version = "0.13.1"
+version = "0.14.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8d/42/24229003686445ca4c94931fc24981bf10802544ea407489ad655958476e/aiohttp_tiny_mcp-0.13.1.tar.gz", hash = "sha256:7afae4c24ebdafb93aec4a06f67e23b42ad8938d17b0a6c9034fe7bb11858fdb", size = 257586, upload-time = "2026-12-21T14:56:03.795Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/3f/a0/b9a9bc2000ce62dceec1e4de7e7b3c58a098256a33d06dfa37c47ed145ed/aiohttp_tiny_mcp-0.14.0.tar.gz", hash = "sha256:67759f7c8138d0b5ce9919f8ab8b4967c5171b9d7a1fa462b7ca10d719022989", size = 257620, upload-time = "2026-12-21T15:44:14.657Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/4c/72/12e530932043a8518d3b6004a26c55d95cb576e896d46eb88d6041f18932/aiohttp_tiny_mcp-0.13.1-py3-none-any.whl", hash = "sha256:2656adb8e5fc12887a857bfdc4e8cb9526059e583337e6a96f2770eec6a5ca42", size = 338017, upload-time = "2026-12-21T14:56:02.017Z" },
+    { url = "https://files.pythonhosted.org/packages/b2/72/a6ee6558a6ced7d2ffc198d06133b4c2a18a649d4f47a5d55adee9d40f91/aiohttp_tiny_mcp-0.14.0-py3-none-any.whl", hash = "sha256:3d3fd77ea0ad1cee1dd0ec8944eb95174004660e4f5858d5551b933ada0b3dd7", size = 338078, upload-time = "2026-12-21T15:44:12.856Z" },
 ]
 
 [package.optional-dependencies]
@@ -604,8 +604,8 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiodocker", specifier = ">=0.24" },
-    { name = "aiohttp-tiny-mcp", extras = ["monty"], marker = "python_full_version >= '3.11'", specifier = ">=0.13.1" },
-    { name = "aiohttp-tiny-mcp", extras = ["sqlite", "jwt", "skills"], specifier = ">=0.13.1" },
+    { name = "aiohttp-tiny-mcp", extras = ["monty"], marker = "python_full_version >= '3.11'", specifier = ">=0.14.0" },
+    { name = "aiohttp-tiny-mcp", extras = ["sqlite", "jwt", "skills"], specifier = ">=0.14.0" },
     { name = "argclass", specifier = ">=1.0" },
 ]
 

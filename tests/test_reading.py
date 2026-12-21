@@ -195,18 +195,76 @@ async def test_stdio_shows_only_the_selected_tools(docker_url, tmp_path):
     assert result.structured_content == "docker://info"
 
 
+async def test_stdio_combines_forms_and_uses_the_selected_revision(docker_url, tmp_path):
+    flags = ("--stdio-resources", "native", "tool", "--stdio-mcp", "2025-06-18")
+    async with StdioClient.spawn(
+        sys.executable,
+        "-m",
+        "docker_tiny_mcp",
+        "--stdio",
+        "--docker-url",
+        docker_url,
+        "--state",
+        str(tmp_path / "stdio.sqlite3"),
+        *flags,
+        adapter=MODERN,
+    ) as client:
+        found = await client.request_method(
+            "initialize",
+            {
+                "protocolVersion": "2026-07-28",
+                "capabilities": {},
+                "clientInfo": {"name": "t", "version": "1"},
+            },
+        )
+    # The server answers with the revision of `--stdio-mcp`, not with the requested one.
+    assert found["protocolVersion"] == "2025-06-18"
+    assert "resources" in found["capabilities"]
+
+
+async def test_stdio_gives_native_resources_and_resource_tools_together(docker_url, tmp_path):
+    capabilities, names, _ = await offered(
+        docker_url, tmp_path, "--stdio-resources", "native", "tool"
+    )
+    assert "resources" in capabilities
+    assert {"mcp_resources_list", "mcp_resources_read"} <= names
+
+    capabilities, names, _ = await offered(docker_url, tmp_path, "--stdio-resources", "tool")
+    assert "resources" not in capabilities and "mcp_resources_read" in names
+
+
 @pytest.mark.parametrize(
-    "flags, message",
+    "flags, environment, message",
     [
-        (["--stdio-tools", "code", "--no-code-mode"], "--stdio-tools code needs Code Mode"),
-        (["--stdio-resources", "code", "--no-code-mode"], "--stdio-resources code needs"),
-        (["--stdio-prompts", "code", "--stdio-tools", "native"], "--stdio-prompts code needs"),
+        (["--stdio-tools", "code", "--no-code-mode"], {}, "--stdio-tools code needs Code Mode"),
+        (["--stdio-resources", "code", "--no-code-mode"], {}, "--stdio-resources code needs"),
+        (["--stdio-prompts", "code", "--stdio-tools", "native"], {}, "--stdio-prompts code needs"),
+        ([], {"DOCKER_TINY_MCP_STDIO_PROMPTS": '["bogus"]'}, "--stdio-prompts must be native"),
+        ([], {"DOCKER_TINY_MCP_STDIO_PROMPTS": "bogus"}, "--stdio-prompts must be native"),
     ],
 )
-async def test_stdio_refuses_the_code_form_without_code_mode(docker_url, tmp_path, flags, message):
+async def test_stdio_refuses_forms_that_it_cannot_serve(
+    docker_url, tmp_path, monkeypatch, flags, environment, message
+):
+    for name, value in environment.items():
+        monkeypatch.setenv(name, value)
     arguments = ["--stdio", "--docker-url", docker_url, "--state", str(tmp_path / "s.sqlite3")]
+    parser = Parser(auto_env_var_prefix="DOCKER_TINY_MCP_")
     with pytest.raises(SystemExit, match=message):
-        await stdio(Parser().parse_args(arguments + flags))
+        await stdio(parser.parse_args(arguments + flags))
+
+
+async def test_stdio_reads_several_forms_from_the_environment(monkeypatch):
+    monkeypatch.setenv("DOCKER_TINY_MCP_STDIO_PROMPTS", '["native", "tool"]')
+    parser = Parser(auto_env_var_prefix="DOCKER_TINY_MCP_").parse_args(["--stdio"])
+    assert parser.stdio_prompts == ["native", "tool"]
+    assert parser.stdio_resources == ["native"] and parser.stdio_tools == []
+
+
+async def test_stdio_reads_one_bare_form_from_the_environment(docker_url, tmp_path, monkeypatch):
+    monkeypatch.setenv("DOCKER_TINY_MCP_STDIO_RESOURCES", "tool")
+    capabilities, names, _ = await offered(docker_url, tmp_path)
+    assert "resources" not in capabilities and "mcp_resources_read" in names
 
 
 async def test_anything_destructive_says_so(url):
