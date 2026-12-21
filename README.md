@@ -340,8 +340,18 @@ a worker and the tool calls, so a program can use `exec` or `wait` with a long
 or `code_mode_timeout` in the config file to change the limit. A timeout does
 not undo the changes that the program already made.
 
-One program can make 10000 calls by default. Tool calls, resource reads, prompt
-requests and calls to the `sandbox` module count. Set `--code-mode-max-calls`,
+One program can compute for 1 second between two calls by default. The limit
+stops a program that does not call the server, such as an endless loop. Set
+`--code-mode-turn-timeout`, `DOCKER_TINY_MCP_CODE_MODE_TURN_TIMEOUT`, or
+`code_mode_turn_timeout` in the config file to change the limit.
+
+One user can run 16 programs at the same time by default. Set
+`--code-mode-user-concurrency`, `DOCKER_TINY_MCP_CODE_MODE_USER_CONCURRENCY`,
+or `code_mode_user_concurrency` in the config file to change the limit.
+
+The number of calls that one program can make is the limit of aiohttp-tiny-mcp
+by default. Tool calls, resource reads, prompt requests and calls to the
+`sandbox` module count. Set `--code-mode-max-calls`,
 `DOCKER_TINY_MCP_CODE_MODE_MAX_CALLS`, or `code_mode_max_calls` in the config
 file to change the limit. The interpreter has its own limits, which can stop a
 program earlier. `sandbox.budget()` returns all of them.
