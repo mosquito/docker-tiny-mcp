@@ -144,6 +144,31 @@ The container stays after the task ends or is cancelled, so its output is
 still readable. Remove it by ID when you have what you need. Keep the named
 volume.
 
+## Take a file from the user
+
+If the server offers `upload_start`, use it to bring a file from your
+environment into a named volume. Do not pass a large or binary file through
+`write` or through the text of a program.
+
+Call `upload_start` with the volume name, the path from the volume root, the
+size in bytes and, if you can, the SHA-256 digest:
+
+```json
+{"volume":"report-work","path":"input/photo.jpg","size_bytes":678073}
+```
+
+Send the bytes of the file as the body of one `POST` request to the returned
+`url`, with the returned `headers`, from the environment that has the file:
+
+```bash
+curl --fail --data-binary @photo.jpg -H 'Content-Type: application/octet-stream' "$URL"
+```
+
+Status 200 with `"state":"ready"` means that the file is in the volume. The
+file replaces a file that is at the path. The link works for 15 minutes and
+accepts one request. If the request fails or gives no response, call
+`upload_status` with `upload_id`, then call `upload_start` again.
+
 ## Give the user a file
 
 If the server offers `share`, use it to give the user an artifact such as a

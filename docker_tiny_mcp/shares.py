@@ -139,6 +139,16 @@ def inside(volume: str, path: str) -> str:
     return f"/{volume}/_data{relative}"
 
 
+def origin(request: web.Request) -> URL:
+    """Give the public origin of this server from the URL at which the client reached it."""
+    url = request.url.origin()
+    # A TLS proxy sends the request as http and names the public scheme here.
+    forwarded = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+    if forwarded in ("http", "https"):
+        url = url.with_scheme(forwarded)
+    return url
+
+
 def binding(publish: str) -> dict[str, str]:
     """Read `ADDRESS[:PORT]` as a Docker port binding. Without a port, Docker selects one.
 
@@ -446,12 +456,7 @@ class Sharing:
 
     def link(self, request: web.Request, share: Share) -> str:
         """Build the public link from the URL at which the client reached this server."""
-        url = request.url.origin()
-        # A TLS proxy sends the request as http and names the public scheme here.
-        forwarded = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
-        if forwarded in ("http", "https"):
-            url = url.with_scheme(forwarded)
-        return str(url.with_path(f"{self.PATH}/{share.token}"))
+        return str(origin(request).with_path(f"{self.PATH}/{share.token}"))
 
     def setup(self, app: web.Application) -> None:
         app.router.add_get(self.PATH + "/{token}", self.download)
@@ -534,4 +539,5 @@ __all__ = [
     "Sharing",
     "VolumeMissing",
     "VolumeReader",
+    "origin",
 ]

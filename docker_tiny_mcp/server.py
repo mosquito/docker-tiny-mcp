@@ -21,6 +21,7 @@ from .tools.prune import prune_fixed_network
 from .tools.pull import pull_task
 from .tools.read import read, read_unprivileged
 from .tools.run import fixed_network_run, run, unprivileged_run
+from .uploads import Uploading
 
 INSTRUCTIONS = (
     "Inspect and control Docker. For an existing container, use `containers` to find it. "
@@ -62,6 +63,13 @@ SHARE_INSTRUCTIONS = (
     "may show to others."
 )
 
+UPLOAD_INSTRUCTIONS = (
+    "\n\nTo bring a file from your environment into a named volume, use `upload_start` "
+    "with the volume name, the path from the volume root and the size. Send the "
+    "bytes of the file in one POST request to the returned link. Use `upload_status` "
+    "if the request gives no response."
+)
+
 CODE_MODE_INSTRUCTIONS = (
     "\n\nTo combine several calls or to return only part of a large result, use "
     "`code_mode` with a Python program. Read `code-mode://guide` first. A tool that "
@@ -83,6 +91,7 @@ def build(
     network: str | None = None,
     create_limits: CreateLimits = DEFAULT_CREATE_LIMITS,
     sharing: Sharing | None = None,
+    uploading: Uploading | None = None,
     code_mode: bool = False,
     code_mode_timeout: float = 300.0,
     code_mode_turn_timeout: float = 1.0,
@@ -93,6 +102,7 @@ def build(
     """Register handlers and provide the Docker client and deployment settings.
 
     Give `sharing` on the HTTP transport only. Without it there is no `share` tool.
+    Give `uploading` on the HTTP transport only. Without it there are no upload tools.
     Set `code_mode` to add the `code_mode` tool. It needs Monty and Python 3.11.
     `code_mode_timeout` is the time in seconds that one program can run.
     `code_mode_turn_timeout` is the time in seconds that one program can compute
@@ -264,6 +274,19 @@ def build(
         registry.tool(
             policy.confirmation_for("share").wrap(tools.share),
             annotations=Hint.OPEN_WORLD,
+            icons=[Icons.FILE],
+        )
+    if uploading:
+        registry.provide_instance(uploading)
+        registry.instructions += UPLOAD_INSTRUCTIONS
+        registry.tool(
+            policy.confirmation_for("upload_start").wrap(tools.upload_start),
+            annotations=Hint.DESTRUCTIVE | Hint.OPEN_WORLD,
+            icons=[Icons.UPLOAD],
+        )
+        registry.tool(
+            policy.confirmation_for("upload_status").wrap(tools.upload_status),
+            annotations=Hint.READ_ONLY,
             icons=[Icons.FILE],
         )
     registry.tool(

@@ -250,6 +250,7 @@ start a new one.
 | `run` | Run one command in a new container and return a task ID. No time limit unless `seconds` is set |
 | `read` | Read a complete file from a running or stopped container |
 | `share` | Give the user a short HTTP link to a file in a named volume. HTTP transport only |
+| `upload_start`, `upload_status` | Take a file from the client into a named volume through one HTTP request. HTTP transport only |
 | `write` | Put a file into it, running or not |
 | `remove`, `remove_image`, `prune` | Reclaim space -- **each asks first** |
 | `pull` | Start an image download and return a task ID |
@@ -296,6 +297,38 @@ of the file. The server removes the links of a volume when the volume is
 removed. `--stdio` has no `share` tool. Set `--no-share`,
 `DOCKER_TINY_MCP_NO_SHARE=true`, or `no_share = true` in the config file to
 turn the tool, its links and its container off.
+
+Call `upload_start` with `volume`, the `path` of the file from the volume
+root and `size_bytes` to bring a file from the environment of the client into
+a named volume. Set `sha256` to make the server check the content. The tool
+returns `upload_id` and a link of the form `/f/{token}`. Send the bytes of the
+file as the body of one `POST` request to the link:
+
+```bash
+curl --fail --data-binary @photo.jpg -H 'Content-Type: application/octet-stream' "$URL"
+```
+
+The server keeps the body in a temporary file and checks its size and its
+digest. Then it writes the file into the volume through a container that
+mounts only this volume and never runs. A response with status 200 and
+`"state": "ready"` means that the file is in the volume. A body with another
+size or another digest changes nothing in the volume. The file replaces a
+file that is at the path.
+
+The link needs no authentication: the random token is its only credential.
+It works for 15 minutes and accepts one request, also when the request fails.
+Call `upload_status` with `upload_id` to read the result of a request that
+gave no response; the server keeps the result for one hour after the link
+stops. Start again with `upload_start` after a failure.
+
+`upload_start` refuses a file that has more than 1 GiB. Set
+`--upload-max-bytes`, `DOCKER_TINY_MCP_UPLOAD_MAX_BYTES`, or `upload_max_bytes`
+in the config file to change the limit. The temporary file is in the
+temporary directory of the system; set `--upload-dir`,
+`DOCKER_TINY_MCP_UPLOAD_DIR`, or `upload_dir` to use another directory. The
+container uses the image of `--share-image`. `--stdio` has no upload tools.
+Set `--no-upload`, `DOCKER_TINY_MCP_NO_UPLOAD=true`, or `no_upload = true` in
+the config file to turn the tools and their links off.
 
 Call `code_mode` with a Python program in `code` to combine several calls and
 return only the data that you need. For example, this program reads the volume

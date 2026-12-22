@@ -500,6 +500,58 @@ class Shared(BaseModel):
     expires: str = Field(description="When the link stops working.")
 
 
+class UploadRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    volume: str = Field(pattern=rf"^{VOLUME_NAME}$", description="Name of the Docker volume.")
+    path: str = Field(
+        min_length=1,
+        pattern=r"^[^\x00]+$",
+        description=(
+            "Path of the file from the root of the volume, such as input/photo.jpg. "
+            "This is not the path at which a container mounts the volume."
+        ),
+    )
+    size_bytes: int = Field(ge=0, description="Size of the file in bytes.")
+    sha256: str | None = Field(
+        None,
+        pattern=r"^[0-9a-fA-F]{64}$",
+        description="SHA-256 digest of the file in hexadecimal. The server checks it if given.",
+    )
+
+
+class UploadStarted(BaseModel):
+    upload_id: str = Field(description="Give it to `upload_status` to read the result.")
+    url: str = Field(description="Send the bytes of the file here. It needs no authentication.")
+    method: str = "POST"
+    headers: dict[str, str] = Field(description="Headers to send with the request.")
+    expires_at: str = Field(description="When the link stops working.")
+
+
+class UploadRef(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    upload_id: str = Field(min_length=1, description="The `upload_id` that `upload_start` gave.")
+
+
+class UploadStatus(BaseModel):
+    upload_id: str
+    state: str = Field(
+        description=(
+            "`pending`: no request came. `receiving`: the request is in progress. "
+            "`ready`: the file is in the volume. `failed`: the request did not give "
+            "the file. `expired`: no request came in time."
+        )
+    )
+    volume: str
+    path: str
+    size_bytes: int
+    sha256: str | None = Field(
+        description="Digest of the received file if the state is `ready`, else the expected one."
+    )
+    error: str | None = Field(None, description="Why the upload failed.")
+
+
 class LogLine(BaseModel):
     """Internal timestamped stream line used to merge stdout and stderr."""
 

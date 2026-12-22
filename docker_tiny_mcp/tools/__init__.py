@@ -25,6 +25,7 @@ from .start import start, start_unprivileged
 from .stats import stats
 from .stop import stop
 from .tags import tag, untag
+from .upload import upload_start, upload_status
 from .volumes import volumes
 from .wait import wait
 from .write import write, write_unprivileged
@@ -58,6 +59,8 @@ __all__ = [
     "stop",
     "tag",
     "untag",
+    "upload_start",
+    "upload_status",
     "volumes",
     "wait",
     "write",
