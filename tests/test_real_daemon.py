@@ -253,3 +253,79 @@ async def test_real_unprivileged_volume_survives_container_replacement(real_daem
             await volume.delete()
         await network.delete()
         await runner.cleanup()
+
+
+async def test_a_real_upload_puts_the_file_into_the_volume(real_daemon):
+    import hashlib
+    import os
+
+    from aiohttp import ClientSession, web
+    from aiohttp_tiny_mcp.storage.sqlite import SqliteStorage
+
+    from docker_tiny_mcp.consent import Policy
+    from docker_tiny_mcp.uploads import Uploading, Uploads
+
+    name = f"docker-tiny-mcp-real-{uuid4().hex}"
+    content = os.urandom(3 * 1024 * 1024 + 17)
+    digest = hashlib.sha256(content).hexdigest()
+    storage = SqliteStorage(":memory:")
+    uploading = Uploading(Uploads(storage), real_daemon, "alpine:3.20")
+    registry = build(
+        Registry("docker", "0.1.0", hub=MemoryHub(), session_store=MemorySessionStore()),
+        real_daemon,
+        Policy("never"),
+        uploading=uploading,
+    )
+    app = Endpoint(registry).app("/mcp")
+    uploading.setup(app)
+    runner = web.AppRunner(app)
+    await real_daemon.volumes.create({"Name": name})
+    try:
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        host, port = runner.addresses[0]
+        async with Client(f"http://{host}:{port}/mcp", MODERN) as client:
+            await client.initialize()
+            started = await client.call_tool(
+                "upload_start",
+                {"volume": name, "path": "in/data.bin", "size_bytes": len(content)},
+            )
+            assert not started.is_error, started.content
+            link = started.structured_content
+            async with ClientSession() as session:
+                async with session.post(link["url"], data=content) as response:
+                    answer = await response.json()
+                    assert response.status == 200, answer
+            assert (answer["state"], answer["sha256"]) == ("ready", digest)
+            # A wrong digest leaves the file as it is.
+            refused = await client.call_tool(
+                "upload_start",
+                {"volume": name, "path": "in/data.bin", "size_bytes": 3, "sha256": "0" * 64},
+            )
+            async with ClientSession() as session:
+                async with session.post(refused.structured_content["url"], data=b"new") as response:
+                    assert response.status == 422
+            made = await client.call_tool(
+                "create",
+                {
+                    "image": "alpine:3.20",
+                    "name": name,
+                    "command": ["sha256sum", "/data/in/data.bin"],
+                    "volumes": [f"{name}:/data"],
+                },
+            )
+            assert not made.is_error, made.content
+            await client.call_tool("wait", {"container": name, "state": "exited", "seconds": 30})
+            printed = await client.call_tool("logs", {"container": name})
+            assert digest in str(printed.structured_content)
+        listed = await real_daemon.containers.list(all=True)
+        assert not [raw for raw in listed if Uploading.HOLDER in str(raw._container.get("Names"))]
+    finally:
+        await runner.cleanup()
+        await storage.close()
+        try:
+            await real_daemon.containers.container(name).delete(force=True)
+        except DockerError:
+            pass
+        await (await real_daemon.volumes.get(name)).delete()

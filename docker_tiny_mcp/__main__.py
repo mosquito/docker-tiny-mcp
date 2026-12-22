@@ -30,6 +30,7 @@ from .models import DEFAULT_CREATE_LIMITS, CreateLimits
 from .runs import Runs
 from .server import build
 from .shares import Shares, Sharing, VolumeReader
+from .uploads import Uploading, Uploads
 
 log = logging.getLogger("docker_tiny_mcp")
 
@@ -100,6 +101,8 @@ class Confirm(argclass.Group):
     stop: Confirmation | None = CONFIRM_TOOL
     tag: Confirmation | None = CONFIRM_TOOL
     untag: Confirmation | None = CONFIRM_TOOL
+    upload_start: Confirmation | None = CONFIRM_TOOL
+    upload_status: Confirmation | None = CONFIRM_TOOL
     volumes: Confirmation | None = CONFIRM_TOOL
     wait: Confirmation | None = CONFIRM_TOOL
     write: Confirmation | None = CONFIRM_TOOL
@@ -171,6 +174,21 @@ class Parser(argclass.Parser):
         default=False,
         help="Turn off the share tool, its links and its nginx container.",
     )
+    no_upload: bool = argclass.Argument(
+        default=False,
+        help="Turn off the upload tools and their links.",
+    )
+    upload_max_bytes: int = argclass.Argument(
+        default=1024**3,
+        help="The largest file in bytes that the upload tools accept.",
+    )
+    upload_dir: str = argclass.Argument(
+        default="",
+        help=(
+            "Directory of the temporary files of uploads. One file can have "
+            "--upload-max-bytes bytes. Empty means the temporary directory of the system."
+        ),
+    )
     no_code_mode: bool = argclass.Argument(
         default=False,
         help=(
@@ -207,7 +225,8 @@ class Parser(argclass.Parser):
     share_image: str = argclass.Argument(
         default="nginx:alpine",
         help=(
-            "Image of the nginx container that serves shared volume files. It must "
+            "Image of the nginx container that serves shared volume files, and of the "
+            "container through which an upload writes into a volume. It must "
             "have nginx and a shell. The server pulls the image if it is missing."
         ),
     )
@@ -356,8 +375,11 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
     """Build the server from settings, independently of command-line parsing.
 
     The last value is the share feature. It is None on stdio, which has no URL to
-    share, and when the settings turn it off.
+    share, and when the settings turn it off. The registry provides the upload
+    feature under the same conditions.
     """
+    if parser.upload_max_bytes <= 0:
+        raise SystemExit("--upload-max-bytes must be greater than 0")
     if parser.code_mode_timeout <= 0:
         raise SystemExit("--code-mode-timeout must be greater than 0")
     if parser.code_mode_turn_timeout <= 0:
@@ -385,6 +407,15 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
         except ValueError as error:
             raise SystemExit(str(error)) from error
         sharing = Sharing(Shares(storage), reader)
+    uploading = None
+    if not (parser.stdio or parser.no_upload):
+        uploading = Uploading(
+            Uploads(storage),
+            client,
+            parser.share_image,
+            max_bytes=parser.upload_max_bytes,
+            directory=parser.upload_dir or None,
+        )
     registry = Registry(
         "docker",
         version("docker-tiny-mcp"),
@@ -410,6 +441,7 @@ def assemble(parser: Parser) -> tuple[Registry, SqliteStorage, Docker, Sharing |
             network=parser.network,
             create_limits=create_limits,
             sharing=sharing,
+            uploading=uploading,
             code_mode=code_mode,
             code_mode_timeout=parser.code_mode_timeout,
             code_mode_turn_timeout=parser.code_mode_turn_timeout,
@@ -441,6 +473,8 @@ async def background(
     if sharing:
         await sharing.start()
         tasks.append(asyncio.ensure_future(sharing.shares.sweeping()))
+    if Uploading in registry.providers:
+        tasks.append(asyncio.ensure_future(registry.providers[Uploading].value.uploads.sweeping()))
     return tasks
 
 
@@ -470,6 +504,9 @@ async def serve(parser: Parser) -> None:
     app = endpoint.app(parser.path)
     if sharing:
         sharing.setup(app)
+    uploading = registry.providers[Uploading].value if Uploading in registry.providers else None
+    if uploading:
+        uploading.setup(app)
     if parser.console:
         console_for(parser, registry).setup(app, parser.console)
 
