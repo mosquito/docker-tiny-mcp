@@ -525,6 +525,9 @@ class UploadStarted(BaseModel):
     url: str = Field(description="Send the bytes of the file here. It needs no authentication.")
     method: str = "POST"
     headers: dict[str, str] = Field(description="Headers to send with the request.")
+    hint: str = Field(
+        description="A curl command that sends the file. Replace FILE with the path of the file."
+    )
     expires_at: str = Field(description="When the link stops working.")
 
 

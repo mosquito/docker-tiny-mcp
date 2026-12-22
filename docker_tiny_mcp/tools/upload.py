@@ -35,9 +35,11 @@ async def upload_start(args: UploadRequest, ex: Exchange, uploading: Uploading) 
     made = await uploading.uploads.add(
         args.volume, path, args.size_bytes, args.sha256.lower() if args.sha256 else None
     )
+    url = uploading.link(request, made)
     return UploadStarted(
         upload_id=made.upload_id,
-        url=uploading.link(request, made),
+        url=url,
+        hint=f"curl --fail --data-binary @FILE -H 'Content-Type: application/octet-stream' '{url}'",
         headers={
             "Content-Type": "application/octet-stream",
             "Content-Length": str(made.size_bytes),

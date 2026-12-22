@@ -158,7 +158,8 @@ size in bytes and, if you can, the SHA-256 digest:
 ```
 
 Send the bytes of the file as the body of one `POST` request to the returned
-`url`, with the returned `headers`, from the environment that has the file:
+`url`, with the returned `headers`, from the environment that has the file.
+The returned `hint` is this command with the link; replace `FILE` in it:
 
 ```bash
 curl --fail --data-binary @photo.jpg -H 'Content-Type: application/octet-stream' "$URL"

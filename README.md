@@ -301,8 +301,9 @@ turn the tool, its links and its container off.
 Call `upload_start` with `volume`, the `path` of the file from the volume
 root and `size_bytes` to bring a file from the environment of the client into
 a named volume. Set `sha256` to make the server check the content. The tool
-returns `upload_id` and a link of the form `/f/{token}`. Send the bytes of the
-file as the body of one `POST` request to the link:
+returns `upload_id`, a link of the form `/f/{token}` and `hint`, a curl
+command that has the link. Send the bytes of the file as the body of one
+`POST` request to the link:
 
 ```bash
 curl --fail --data-binary @photo.jpg -H 'Content-Type: application/octet-stream' "$URL"

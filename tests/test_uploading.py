@@ -92,6 +92,10 @@ async def test_a_file_goes_into_the_volume_with_one_request(base, fake):
         "Content-Type": "application/octet-stream",
         "Content-Length": str(len(PHOTO)),
     }
+    assert started["hint"] == (
+        "curl --fail --data-binary @FILE -H 'Content-Type: application/octet-stream' "
+        f"'{started['url']}'"
+    )
     assert (await status(base, started["upload_id"]))["state"] == "pending"
 
     code, answer = await post(started["url"], PHOTO, **started["headers"])
